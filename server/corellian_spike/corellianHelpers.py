@@ -259,6 +259,15 @@ class CorellianSpikeGame(Game):
 
         return game
 
+    @staticmethod
+    def normalizeSettings(settings):
+        """Older Corellian Spike rows may omit HandRanking. Wayne is the current ranking."""
+        if not isinstance(settings, dict):
+            settings = {}
+        settings = dict(settings)
+        settings.setdefault("HandRanking", "Wayne")
+        return settings
+
     def determineWinner(self) -> str:
         if self.settings["HandRanking"] == "Wayne":
             ret = ''
@@ -559,7 +568,7 @@ class CorellianSpikeGame(Game):
             round=game[9],
             shift=bool(game[10]),
             completed=bool(game[11]),
-            settings=json.loads(game[12]),
+            settings=CorellianSpikeGame.normalizeSettings(json.loads(game[12])),
             created_at=game[13],
             move_history=None if not game[14] else json.loads(game[14])
         )
@@ -581,7 +590,7 @@ class CorellianSpikeGame(Game):
             round=dict['cycle_count'],
             shift=dict['shift'],
             completed=dict['completed'],
-            settings=dict['settings'],
+            settings=CorellianSpikeGame.normalizeSettings(dict['settings']),
             created_at=dict['created_at'],
             move_history=dict['move_history']
         )

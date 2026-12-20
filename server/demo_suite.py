@@ -83,6 +83,7 @@ def start_server(db_path, port):
     # the walkthrough client. Werkzeug cannot upgrade Socket.IO to WebSocket.
     env = os.environ.copy()
     env["SABACC_DATABASE"] = db_path
+    env["SABACC_DB_PATH"] = db_path
     env["SABACC_PORT"] = str(port)
     process = subprocess.Popen(
         [sys.executable, str(SERVER_DIR / "run_local.py")],
@@ -395,6 +396,8 @@ def main():
     parser.add_argument("--serve", action="store_true", help="Leave the seeded demo server running for a browser walkthrough.")
     parser.add_argument("--port", type=int, default=0, help="Backend port. Defaults to a free port.")
     parser.add_argument("--frontend", default="http://localhost:5173", help="Frontend origin used in printed game URLs.")
+    parser.add_argument("--db-copy", help="Copy this existing SQLite database to a temporary working file and serve that copy. The source file is never modified.")
+    parser.add_argument("--no-seed", action="store_true", help="Do not create demo accounts or sample games. Use with --db-copy to test existing data.")
     args = parser.parse_args()
 
     live_db = SERVER_DIR / "sabacc.db"
@@ -402,7 +405,21 @@ def main():
 
     temp_dir = tempfile.mkdtemp(prefix="sabacc-demo-")
     db_path = str(Path(temp_dir) / "demo.db")
-    prepare_database(db_path)
+    source_copy = None
+    if args.db_copy:
+        source = Path(args.db_copy).expanduser().resolve()
+        if not source.is_file():
+            raise SystemExit(f"Database copy source not found: {source}")
+        source_copy = source
+        # Copy first so migration and play never write the source file.
+        import shutil
+        shutil.copy2(source, db_path)
+        for suffix in ("-wal", "-shm"):
+            sidecar = Path(str(source) + suffix)
+            if sidecar.is_file():
+                shutil.copy2(sidecar, db_path + suffix)
+    else:
+        prepare_database(db_path)
     port = args.port or free_port()
     base = f"http://127.0.0.1:{port}"
     print(f"Demo database: {db_path}")
@@ -410,15 +427,27 @@ def main():
     server_process = start_server(db_path, port)
 
     report = Report()
-    tokens = register_users(base, report)
-    run_walkthrough(base, tokens, report, args.frontend.rstrip("/"))
+    if args.db_copy and args.no_seed:
+        print("Serving a working copy of the existing database. Demo accounts were not created.")
+        print(f"Source database left unchanged: {source_copy}")
+        ok = True
+    else:
+        tokens = register_users(base, report)
+        run_walkthrough(base, tokens, report, args.frontend.rstrip("/"))
+        ok = True
 
     after = live_db.stat().st_mtime if live_db.exists() else None
-    report.check("live sabacc.db was not modified", before == after)
-    ok = report.summary()
+    if not (args.db_copy and args.no_seed):
+        report.check("live sabacc.db was not modified", before == after)
+        ok = report.summary()
+    elif source_copy is not None:
+        print("Source database was copied, not opened for writing.")
 
     if args.serve:
-        print("\nDemo server is running. Log in with the accounts above, then open the game URLs.")
+        if args.db_copy and args.no_seed:
+            print("\nServer is running against the working copy. Log in with an existing account from that database.")
+        else:
+            print("\nDemo server is running. Log in with the accounts above, then open the game URLs.")
         print("Press Ctrl+C to stop.")
         try:
             while True:

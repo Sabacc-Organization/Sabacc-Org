@@ -61,14 +61,14 @@
             let lmA: Date;
             let lmB: Date;
 
-            if (valueA["move_history"] != null){
-                lmA = new Date(valueA["move_history"].at(-1)["timestamp"]);
+            if (valueA["last_move_date"] != null){
+                lmA = new Date(valueA["last_move_date"]);
             } else {
                 lmA = new Date(valueA["created_at"]);
             }
 
-            if (valueB["move_history"] != null){
-                lmB = new Date(valueB["move_history"].at(-1)["timestamp"]);
+            if (valueB["last_move_date"] != null){
+                lmB = new Date(valueB["last_move_date"]);
             } else {
                 lmB = new Date(valueB["created_at"]);
             }
@@ -90,8 +90,8 @@
 
         if (showOnlyActive === true){
             let gameLM: Date;
-            if (game["move_history"] != null){
-                gameLM = new Date(game["move_history"][-1])
+            if (game["last_move_date"] != null){
+                gameLM = new Date(game["last_move_date"])
             } else {
                 gameLM = new Date(Date.now())
             }
@@ -238,11 +238,11 @@
                         {/if}
                     </td>
                     <td>{game["p_act"]}
-                        {#if game["move_history"] !== null}
+                        {#if game["last_move_date"] != null}
                             {#if game["p_act"] === ""}
                                 new round
                             {/if}
-                            on {new Date(game["move_history"].at(-1)["timestamp"]).toDateString()}
+                            on {new Date(game["last_move_date"]).toDateString()}
                         {/if}
                     </td>
                     <td><a href="/game/traditional/{game["id"]}">Play</a></td>
@@ -286,8 +286,8 @@
                         {/if}
                     </td>
                     <td>{game["p_act"]}
-                        {#if game["move_history"] !== null}
-                            on {new Date(game["move_history"].at(-1)["timestamp"]).toDateString()}
+                        {#if game["last_move_date"] != null}
+                            on {new Date(game["last_move_date"]).toDateString()}
                         {/if}
                     </td>
                     <td><a href="/game/corellian-spike/{game["id"]}">Play</a></td>
@@ -330,8 +330,8 @@
                         {/if}
                     </td>
                     <td>{game["p_act"]}
-                        {#if game["move_history"] !== null}
-                            on {new Date(game["move_history"].at(-1)["timestamp"]).toDateString()}
+                        {#if game["last_move_date"] != null}
+                            on {new Date(game["last_move_date"]).toDateString()}
                         {/if}
                     </td>
                     <td><a href="/game/kessel/{game["id"]}">Play</a></td>

@@ -41,7 +41,10 @@ with open(configPath, "r") as f:
     config = yaml.safe_load(f)
 
 # Demo and test runs can point at an isolated database without touching sabacc.db.
-if os.environ.get("SABACC_DATABASE"):
+# SABACC_DB_PATH is the documented override. SABACC_DATABASE remains supported.
+if os.environ.get("SABACC_DB_PATH"):
+    config["DATABASE"] = os.environ["SABACC_DB_PATH"]
+elif os.environ.get("SABACC_DATABASE"):
     config["DATABASE"] = os.environ["SABACC_DATABASE"]
 if os.environ.get("SABACC_PORT"):
     config["PORT"] = int(os.environ["SABACC_PORT"])
@@ -194,7 +197,8 @@ def publicGameListing(game):
     if game.move_history:
         lastMove = game.move_history[-1] if isinstance(game.move_history, list) and len(game.move_history) > 0 else None
         if isinstance(lastMove, dict):
-            moveHistory = [{"timestamp": lastMove.get("timestamp"), "action": lastMove.get("action", "")}]
+            # Public listings may show when the last move happened, never the move itself.
+            moveHistory = None
         else:
             lastMove = None
 
@@ -212,7 +216,6 @@ def publicGameListing(game):
         "player_turn": playerTurnName,
         "p_act": game.p_act or "",
         "phase": getattr(game, "phase", ""),
-        "move_history": moveHistory,
         "last_move_date": lastMove.get("timestamp") if isinstance(lastMove, dict) else None,
     }
 

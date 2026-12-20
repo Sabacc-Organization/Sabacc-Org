@@ -1,6 +1,11 @@
 server/sabacc.db
 server/sabacc.db-wal
 server/sabacc.db-shm
+*.db
+*.db.gz
+*.db-wal
+*.db-shm
+uploads/
 server/config.local.yml
 server/local.config.yml
 client/.env.local

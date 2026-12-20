@@ -43,3 +43,21 @@ Open `/demo` for the standalone showcase and, when the demo backend is reachable
 ## Local database
 
 The app stores games in SQLite at the path in `server/config.yml` (`DATABASE`, default `sabacc.db`). PostgreSQL is not required.
+
+To test with a copy of an existing database, point the server at the copy. The server migrates the file it opens, so never point it at the only copy of production data:
+
+```bash
+cd server
+SABACC_DB_PATH=/tmp/sabacc-working-copy.db python3 run_local.py
+```
+
+`SABACC_DATABASE` is still accepted. `SABACC_DB_PATH` wins if both are set.
+
+To have the demo suite make that working copy for you:
+
+```bash
+cd server
+python3 demo_suite.py --db-copy /path/to/sabacc.db --no-seed --serve --frontend http://localhost:5173
+```
+
+`--db-copy` copies the source database, including any `-wal` and `-shm` sidecars, into a temporary file and starts the server on that copy. The source file is not modified. `--no-seed` skips demo accounts so existing users and games stay as they are. Without `--no-seed`, the suite still copies the database first, then adds demo accounts on the working copy only.

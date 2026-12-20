@@ -1035,9 +1035,13 @@ class KesselGame(Game):
                     player.extraCard = self.negativeDeck.draw()
                     player.extraCardIsNegative = True
                 elif params["action"] == "positiveDiscardDraw":
+                    if len(self.positiveDiscard) == 0:
+                        return "positive discard pile is empty"
                     player.extraCard = self.positiveDiscard.pop()
                     player.extraCardIsNegative = False
                 elif params["action"] == "negativeDiscardDraw":
+                    if len(self.negativeDiscard) == 0:
+                        return "negative discard pile is empty"
                     player.extraCard = self.negativeDiscard.pop()
                     player.extraCardIsNegative = True
 

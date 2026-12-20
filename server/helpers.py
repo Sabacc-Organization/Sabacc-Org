@@ -449,6 +449,13 @@ class Game:
             self.p_act = "Not enough players could afford the ante"
             return
 
+        # Post antes into the pots immediately so credits and pots stay in sync.
+        activePlayers = self.getActivePlayers()
+        self.hand_pot = HandPot()
+        self.hand_pot.reset([p.id for p in activePlayers])
+        self.hand_pot.addToMainPot(sum(p.contributed for p in activePlayers))
+        self.sabacc_pot += self.settings["SabaccPotAnte"] * len(activePlayers)
+
         # Variant specific stuff
         if self.getVariant() == Game_Variant.TRADITIONAL:
             self.startFirstBettingPhase()
@@ -458,7 +465,7 @@ class Game:
             self.deck = CorellianSpikeDeck()
             self.discardPile = [self.drawFromDeck()]
             self.phase = "card"
-            self.player_turn = self.players[0].id
+            self.player_turn = activePlayers[0].id
 
         if self.completed:
             return
@@ -486,12 +493,14 @@ class Game:
         return self.ensureHandPot().toDb()
 
     def startFirstBettingPhase(self): # blinds and antes
-        # Antes (Pots)
+        # Antes are posted in nextRound so Corellian Spike card costs are not wiped
+        # when the first betting phase begins. Keep a fallback for older callers.
         activePlayers = self.getActivePlayers()
-        self.hand_pot = HandPot()
-        self.hand_pot.reset([p.id for p in activePlayers])
-        self.hand_pot.addToMainPot(self.settings["HandPotAnte"] * len(activePlayers))
-        self.sabacc_pot += self.settings["SabaccPotAnte"] * len(activePlayers)
+        self.ensureHandPot()
+        if self.hand_pot.getTotal() == 0:
+            self.hand_pot.reset([p.id for p in activePlayers])
+            self.hand_pot.addToMainPot(self.settings["HandPotAnte"] * len(activePlayers))
+            self.sabacc_pot += self.settings["SabaccPotAnte"] * len(activePlayers)
 
         # Player turn (not PokerStyleBetting)
         self.player_turn = activePlayers[0].id if activePlayers else None
@@ -675,7 +684,9 @@ class Game:
         elif params["action"] == "bet":
             if player.getBet() != self.getGreatestBet() or player.bet != None or players.index(player) != 0:
                 return
-            amount = params["amount"]
+            amount = parseCreditAmount(params.get("amount"))
+            if amount is None:
+                return
             maxBet = player.getBet() + player.credits
             if amount > maxBet:
                 amount = maxBet
@@ -692,10 +703,14 @@ class Game:
             player.lastAction = f'goes all in ({allInTotal})'
 
         elif params["action"] == 'raise':
-            amount = params["amount"]
+            amount = parseCreditAmount(params.get("amount"))
+            if amount is None:
+                return
             maxBet = player.getBet() + player.credits
             if amount > maxBet:
                 amount = maxBet
+            if amount <= self.getGreatestBet():
+                return
             player.makeBet(amount, True)
             player.lastAction = f'raises to {amount}'
 
@@ -985,6 +1000,21 @@ def login_required(f):
     return decorated_function
 
 SESSION_TTL = timedelta(days=30)
+
+
+def parseCreditAmount(value):
+    """Accept only whole non-negative credit amounts."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return value if value >= 0 else None
+    if isinstance(value, float):
+        if value != value or value < 0 or int(value) != value:
+            return None
+        return int(value)
+    if isinstance(value, str) and value.isdigit():
+        return int(value)
+    return None
 
 
 def hashSessionToken(token: str) -> str:

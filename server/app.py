@@ -92,8 +92,11 @@ threadLocal = threading_local() # threadLocal refers to a variable that is uniqu
 def getConn():
     conn = getattr(threadLocal, "conn", None)
     if conn is None:
-        conn = sqlite3.connect(config["DATABASE"])
+        conn = sqlite3.connect(config["DATABASE"], timeout=30, check_same_thread=False)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA busy_timeout=30000")
+        conn.execute("PRAGMA foreign_keys=ON")
         threadLocal.conn = conn
     return conn
 
@@ -122,16 +125,52 @@ getConn().cursor().executescript(query)
 getConn().commit()
 
 def migrateHandPotsToSidePotFormat(conn):
+    """Upgrade integer hand pots to the JSON side-pot format without dropping credits."""
     db = conn.cursor()
+    db.execute("""CREATE TABLE IF NOT EXISTS sessions (
+        token_hash TEXT PRIMARY KEY,
+        username TEXT NOT NULL,
+        created_at TEXT DEFAULT (CURRENT_TIMESTAMP),
+        expires_at TEXT NOT NULL
+    )""")
     for tableName in ("traditional_games", "corellian_spike_games"):
         try:
-            rows = db.execute(f"SELECT game_id, hand_pot FROM {tableName}").fetchall()
+            rows = db.execute(f"SELECT game_id, hand_pot, players FROM {tableName}").fetchall()
         except sqlite3.OperationalError:
             continue
-        for gameId, handPot in rows:
-            if isinstance(handPot, int) or (isinstance(handPot, str) and handPot.isdigit()):
-                payload = json.dumps([{"credits": int(handPot), "eligiblePlayers": []}])
-                db.execute(f"UPDATE {tableName} SET hand_pot = ? WHERE game_id = ?", [payload, gameId])
+        for row in rows:
+            gameId = row[0]
+            handPot = row[1]
+            playersJson = row[2]
+            credits = None
+            if isinstance(handPot, int):
+                credits = handPot
+            elif isinstance(handPot, float) and handPot == int(handPot):
+                credits = int(handPot)
+            elif isinstance(handPot, str):
+                stripped = handPot.strip()
+                if stripped.isdigit() or (stripped.startswith("-") and stripped[1:].isdigit()):
+                    credits = int(stripped)
+                else:
+                    try:
+                        parsed = json.loads(stripped)
+                    except json.JSONDecodeError:
+                        parsed = None
+                    if isinstance(parsed, int):
+                        credits = parsed
+                    elif isinstance(parsed, list):
+                        continue
+            if credits is None:
+                continue
+            eligible = []
+            try:
+                for player in json.loads(playersJson) if isinstance(playersJson, str) else (playersJson or []):
+                    if not player.get("folded"):
+                        eligible.append(player["id"])
+            except (TypeError, ValueError, KeyError, json.JSONDecodeError):
+                eligible = []
+            payload = json.dumps([{"credits": credits, "eligiblePlayers": eligible}])
+            db.execute(f"UPDATE {tableName} SET hand_pot = ? WHERE game_id = ?", [payload, gameId])
     conn.commit()
 
 migrateHandPotsToSidePotFormat(getConn())
@@ -1156,17 +1195,22 @@ def getGameClientInfo(clientInfo):
     db = getConn().cursor()
 
     user_id = -1
-    if clientInfo["username"] != "":
-        db.execute("SELECT id FROM users WHERE username = ?", [clientInfo["username"]])
-        result = getDictsForDB(db)
-        if result:
-            user_id = result[0]["id"]
+    username = ""
+    token = clientInfo.get("token") if isinstance(clientInfo, dict) else None
+    if token:
+        check = authenticateRequest(getConn(), clientInfo)
+        if check["status"] == 200:
+            username = check.get("username") or ""
+            db.execute("SELECT id FROM users WHERE username = ?", [username])
+            result = getDictsForDB(db)
+            if result:
+                user_id = result[0]["id"]
 
     game_id = clientInfo['game_id']
     game_variant = clientInfo['game_variant']
     join_room(room=f'gameRoom:{game_variant}/{game_id}')
 
-    clientUserMap[request.sid] = (user_id, clientInfo["username"])
+    clientUserMap[request.sid] = (user_id, username)
     game = getGameFromDb(game_variant, game_id)
     # print(game.getClientData(user_id, clientInfo["username"]))
 
@@ -1307,15 +1351,31 @@ def gameAction(clientInfo):
     game_variant = clientInfo["game_variant"]
     game_id = clientInfo["game_id"]
 
-    game = getGameFromDb(game_variant, game_id)
+    if game_variant not in ("traditional", "corellian_spike", "kessel"):
+        return jsonify({"message": "Invalid game variant"}), 400
+
+    try:
+        game = getGameFromDb(game_variant, game_id)
+    except (TypeError, ValueError, IndexError):
+        return jsonify({"message": "Game not found"}), 404
+
+    if game is None:
+        return jsonify({"message": "Game not found"}), 404
 
     if not game.getPlayer(username=username):
         return jsonify({"message": "You are not in this game"}), 401
+
+    # Always act as the authenticated user, never as a client-supplied username.
+    clientInfo["username"] = username
     
-    if clientInfo["action"] == "playAgain" and len(game.players) <= 1:
+    if clientInfo.get("action") == "playAgain" and len(game.players) <= 1:
         return jsonify({"message": "You may not play again with less than two players"}), 401
 
-    response = game.action(clientInfo, db)
+    try:
+        response = game.action(clientInfo, db)
+    except (TypeError, ValueError, KeyError, IndexError) as exc:
+        getConn().rollback()
+        return jsonify({"message": f"Invalid action: {exc}"}), 400
     getConn().commit()
 
     if isinstance(response, str):

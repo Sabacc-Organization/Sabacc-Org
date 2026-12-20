@@ -480,6 +480,8 @@ class CorellianSpikeGame(Game):
     ''' player actions '''
     # player buys from the deck for 5 credits
     def buyFromDeck(self, player:CorellianSpikePlayer):
+        if player.credits < self.settings["DeckDrawCost"]:
+            return "Not enough credits to draw"
         player.credits -= self.settings["DeckDrawCost"]
         self.ensureHandPot().addToMainPot(self.settings["DeckDrawCost"])
         player.lastAction = "buys from deck"
@@ -487,6 +489,10 @@ class CorellianSpikeGame(Game):
 
     # player buys top discard for 10 creds
     def buyFromDiscard(self, player:CorellianSpikePlayer):
+        if player.credits < self.settings["DiscardDrawCost"]:
+            return "Not enough credits to draw"
+        if len(self.discardPile) == 0:
+            return "Discard pile is empty"
         player.credits -= self.settings["DiscardDrawCost"]
         self.ensureHandPot().addToMainPot(self.settings["DiscardDrawCost"])
         player.lastAction = "buys from discard"
@@ -495,6 +501,8 @@ class CorellianSpikeGame(Game):
 
     # player discards a card, then draws one
     def tradeWithDeck(self, player:CorellianSpikePlayer, tradeCardIndex:int):
+        if player.credits < self.settings["DeckTradeCost"]:
+            return "Not enough credits to trade"
         player.credits -= self.settings["DeckTradeCost"]
         self.ensureHandPot().addToMainPot(self.settings["DeckTradeCost"])
         player.lastAction = "trades with deck"
@@ -504,6 +512,10 @@ class CorellianSpikeGame(Game):
 
     # player draws top discard, then discards a card
     def tradeWithDiscard(self, player:CorellianSpikePlayer, tradeCardIndex):
+        if player.credits < self.settings["DiscardTradeCost"]:
+            return "Not enough credits to trade"
+        if len(self.discardPile) == 0:
+            return "Discard pile is empty"
         player.credits -= self.settings["DiscardTradeCost"]
         self.ensureHandPot().addToMainPot(self.settings["DiscardTradeCost"])
         player.lastAction = "trades with discard"
@@ -601,22 +613,34 @@ class CorellianSpikeGame(Game):
                 self.players.remove(player)
                 nextPlayerIndex = uDex
             elif params["action"] == "deckDraw":
-                self.buyFromDeck(player)
+                result = self.buyFromDeck(player)
+                if isinstance(result, str):
+                    return result
 
             elif params["action"] == "discardDraw":
-                self.buyFromDiscard(player)
+                result = self.buyFromDiscard(player)
+                if isinstance(result, str):
+                    return result
 
             elif params["action"] == "deckTrade":
-                tradeCard = Card.fromDict(params["trade"])
-                tradeDex = player.hand.cards.index(tradeCard)
-
-                self.tradeWithDeck(player, tradeDex)
+                try:
+                    tradeCard = Card.fromDict(params["trade"])
+                    tradeDex = player.hand.cards.index(tradeCard)
+                except (TypeError, ValueError, KeyError):
+                    return "Choose a card to trade"
+                result = self.tradeWithDeck(player, tradeDex)
+                if isinstance(result, str):
+                    return result
 
             elif params["action"] == "discardTrade":
-                tradeCard = Card.fromDict(params["trade"])
-                tradeDex = player.hand.cards.index(tradeCard)
-
-                self.tradeWithDiscard(player, tradeDex)
+                try:
+                    tradeCard = Card.fromDict(params["trade"])
+                    tradeDex = player.hand.cards.index(tradeCard)
+                except (TypeError, ValueError, KeyError):
+                    return "Choose a card to trade"
+                result = self.tradeWithDiscard(player, tradeDex)
+                if isinstance(result, str):
+                    return result
 
             elif params["action"] == "stand":
                 player.lastAction = "stands"
@@ -624,11 +648,16 @@ class CorellianSpikeGame(Game):
             elif params["action"] == "discard":
 
                 if len(player.hand.cards) <= 2:
-                    # not enough cards to discard
-                    return
+                    return "You must keep at least two cards"
 
-                tradeCard = Card.fromDict(params["trade"])
-                tradeDex = player.hand.cards.index(tradeCard)
+                if player.credits < self.settings["DiscardCosts"][min(self.cycle_count, len(self.settings["DiscardCosts"]) - 1)]:
+                    return "Not enough credits to discard"
+
+                try:
+                    tradeCard = Card.fromDict(params["trade"])
+                    tradeDex = player.hand.cards.index(tradeCard)
+                except (TypeError, ValueError, KeyError):
+                    return "Choose a card to discard"
 
                 self.playerDiscardAction(player, tradeDex)
 

@@ -1,16 +1,11 @@
 /** @type {import('./$types').PageServerLoad} */
 
-import { redirect } from "@sveltejs/kit";
+import { clearSessionCookie, logoutSession, SESSION_COOKIE } from "$lib";
+
+const BACKEND_URL = import.meta.env.VITE_BACKEND_URL;
 
 export async function load({ cookies }) {
-    cookies.delete('username', {
-        path: '/',
-        httpOnly: false,
-        secure: false,
-    });
-    cookies.delete('password', {
-        path: '/',
-        httpOnly: false,
-        secure: false,
-    });
+    const token = cookies.get(SESSION_COOKIE);
+    await logoutSession(token, BACKEND_URL);
+    clearSessionCookie(cookies);
 }

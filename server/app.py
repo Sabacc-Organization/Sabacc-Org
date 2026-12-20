@@ -120,10 +120,55 @@ with open('schema.sql', 'r') as f:
 # Execute the query
 getConn().cursor().executescript(query)
 getConn().commit()
+
+def migrateHandPotsToSidePotFormat(conn):
+    db = conn.cursor()
+    for tableName in ("traditional_games", "corellian_spike_games"):
+        try:
+            rows = db.execute(f"SELECT game_id, hand_pot FROM {tableName}").fetchall()
+        except sqlite3.OperationalError:
+            continue
+        for gameId, handPot in rows:
+            if isinstance(handPot, int) or (isinstance(handPot, str) and handPot.isdigit()):
+                payload = json.dumps([{"credits": int(handPot), "eligiblePlayers": []}])
+                db.execute(f"UPDATE {tableName} SET hand_pot = ? WHERE game_id = ?", [payload, gameId])
+    conn.commit()
+
+migrateHandPotsToSidePotFormat(getConn())
 # conn.close()
 
 # important to have this here even if it's just None
 psql_conn = None
+
+
+def publicGameListing(game):
+    """Return only the fields needed to list a game. Never include hands, decks, or full move history."""
+    lastMove = None
+    moveHistory = None
+    if game.move_history:
+        lastMove = game.move_history[-1] if isinstance(game.move_history, list) and len(game.move_history) > 0 else None
+        if isinstance(lastMove, dict):
+            moveHistory = [{"timestamp": lastMove.get("timestamp"), "action": lastMove.get("action", "")}]
+        else:
+            lastMove = None
+
+    playerTurnName = "Completed" if game.completed else "N/A"
+    if not game.completed and game.player_turn is not None:
+        turnPlayer = game.getPlayer(id=game.player_turn)
+        if turnPlayer is not None:
+            playerTurnName = turnPlayer.username
+
+    return {
+        "id": game.id,
+        "players": [{"id": player.id, "username": player.username} for player in game.players],
+        "created_at": game.created_at,
+        "completed": bool(game.completed),
+        "player_turn": playerTurnName,
+        "p_act": game.p_act or "",
+        "phase": getattr(game, "phase", ""),
+        "move_history": moveHistory,
+        "last_move_date": lastMove.get("timestamp") if isinstance(lastMove, dict) else None,
+    }
 
 
 
@@ -173,8 +218,27 @@ def login():
     if check["status"] != 200:
         print(f'error was here, {check}')
         return jsonify({"message": check["message"]}), check["status"]
-    
-    return jsonify({"message": "Logged in!"}), 200
+
+    token = createSession(getConn(), username)
+    return jsonify({"message": "Logged in!", "username": username, "token": token}), 200
+
+
+@app.route("/session", methods=["POST"])
+@cross_origin()
+def session_status():
+    payload = request.json or {}
+    check = checkSession(getConn(), payload.get("username"), payload.get("token"))
+    if check["status"] != 200:
+        return jsonify({"message": check["message"]}), check["status"]
+    return jsonify({"message": "Logged in!", "username": check["username"]}), 200
+
+
+@app.route("/logout", methods=["POST"])
+@cross_origin()
+def logout():
+    payload = request.json or {}
+    deleteSession(getConn(), payload.get("token"))
+    return jsonify({"message": "Logged out!"}), 200
 
 @app.route("/", methods=["POST"])
 @cross_origin()
@@ -187,9 +251,10 @@ def index():
     # Authenticate User
     username = request.json.get("username")
     password = request.json.get("password")
-    check = checkLogin(getConn(), username, password)
+    check = authenticateRequest(getConn(), request.json)
     if check["status"] != 200:
         return jsonify({"message": check["message"]}), check["status"]
+    username = check.get("username") or username
 
     # Get the user's id for later use
     db.execute("SELECT id FROM users WHERE username = ?", [username])
@@ -230,13 +295,14 @@ def index():
             kesselGames.append(game)
             kesselPlayerTurnUsernames.append(game.getPlayer(id=game.player_turn).username)
 
-    # Return data
+    # Return listing data only. Full game state, including hidden cards, is sent
+    # through the live game socket after getClientData censors it for the viewer.
     return jsonify({
-        "traditional_games": [game.toDict() for game in traditionalGames],
+        "traditional_games": [publicGameListing(game) for game in traditionalGames],
         "traditional_player_turn_usernames": traditionalPlayerTurnUsernames,
-        "corellian_spike_games": [game.toDict() for game in corellianSpikeGames],
+        "corellian_spike_games": [publicGameListing(game) for game in corellianSpikeGames],
         "corellian_spike_player_turn_usernames": corellianSpikePlayerTurnUsernames,
-        "kessel_games": [game.toDict() for game in kesselGames],
+        "kessel_games": [publicGameListing(game) for game in kesselGames],
         "kessel_player_turn_usernames": kesselPlayerTurnUsernames
         }), 200
 
@@ -978,184 +1044,30 @@ def player_info():
         "lifetime": create_player_time_series_for_range(user_id, "lifetime")
     }
     
-    # Collect all games the player participated in
+    # Collect all games the player participated in.
+    # The stats page is public, so listings must not include hands, decks, or full history.
     def get_player_games(player_id):
         player_games = {
             "traditional": [],
             "corellianSpike": [],
             "kessel": []
         }
-        
-        # Traditional games
-        traditional_games = db.execute(
-            "SELECT game_id, players, created_at, completed, move_history FROM traditional_games ORDER BY created_at DESC"
-        ).fetchall()
-        for game_row in traditional_games:
-            try:
-                game_id, players_json, created_at, completed, move_history = game_row
-                players = json.loads(players_json)
-                
-                # Check if this player is in the game
-                player_in_game = False
-                player_turn = None
-                for player in players:
-                    if player['id'] == player_id:
-                        player_in_game = True
-                        break
-                
-                if player_in_game:
-                    # Determine whose turn it is (similar to index page logic)
-                    if not completed and players:
-                        try:
-                            move_history_data = json.loads(move_history) if move_history else []
-                            if move_history_data:
-                                # Get the current player turn from game logic
-                                player_turn = "N/A"  # Simplified for now
-                            else:
-                                player_turn = players[0]['username'] if players else "N/A"
-                        except:
-                            player_turn = "N/A"
-                    else:
-                        player_turn = "Completed" if completed else "N/A"
-                    
-                    # Get last move info
-                    p_act = ""
-                    last_move_date = None
-                    if move_history:
-                        try:
-                            move_history_data = json.loads(move_history)
-                            if move_history_data:
-                                last_move = move_history_data[-1]
-                                p_act = last_move.get('action', '')
-                                last_move_date = last_move.get('timestamp')
-                        except:
-                            pass
-                    
-                    player_games["traditional"].append({
-                        "id": game_id,
-                        "players": players,
-                        "created_at": created_at,
-                        "completed": completed,
-                        "player_turn": player_turn,
-                        "p_act": p_act,
-                        "move_history": json.loads(move_history) if move_history else None,
-                        "last_move_date": last_move_date
-                    })
-            except (json.JSONDecodeError, KeyError):
-                continue
-        
-        # Corellian Spike games
-        corellian_games = db.execute(
-            "SELECT game_id, players, created_at, completed, move_history FROM corellian_spike_games ORDER BY created_at DESC"
-        ).fetchall()
-        for game_row in corellian_games:
-            try:
-                game_id, players_json, created_at, completed, move_history = game_row
-                players = json.loads(players_json)
-                
-                # Check if this player is in the game
-                player_in_game = False
-                for player in players:
-                    if player['id'] == player_id:
-                        player_in_game = True
-                        break
-                
-                if player_in_game:
-                    # Determine whose turn it is
-                    if not completed and players:
-                        try:
-                            move_history_data = json.loads(move_history) if move_history else []
-                            if move_history_data:
-                                player_turn = "N/A"  # Simplified for now
-                            else:
-                                player_turn = players[0]['username'] if players else "N/A"
-                        except:
-                            player_turn = "N/A"
-                    else:
-                        player_turn = "Completed" if completed else "N/A"
-                    
-                    # Get last move info
-                    p_act = ""
-                    last_move_date = None
-                    if move_history:
-                        try:
-                            move_history_data = json.loads(move_history)
-                            if move_history_data:
-                                last_move = move_history_data[-1]
-                                p_act = last_move.get('action', '')
-                                last_move_date = last_move.get('timestamp')
-                        except:
-                            pass
-                    
-                    player_games["corellianSpike"].append({
-                        "id": game_id,
-                        "players": players,
-                        "created_at": created_at,
-                        "completed": completed,
-                        "player_turn": player_turn,
-                        "p_act": p_act,
-                        "move_history": json.loads(move_history) if move_history else None,
-                        "last_move_date": last_move_date
-                    })
-            except (json.JSONDecodeError, KeyError):
-                continue
-        
-        # Kessel games
-        kessel_games = db.execute(
-            "SELECT game_id, players, created_at, completed, move_history FROM kessel_games ORDER BY created_at DESC"
-        ).fetchall()
-        for game_row in kessel_games:
-            try:
-                game_id, players_json, created_at, completed, move_history = game_row
-                players = json.loads(players_json)
-                
-                # Check if this player is in the game
-                player_in_game = False
-                for player in players:
-                    if player['id'] == player_id:
-                        player_in_game = True
-                        break
-                
-                if player_in_game:
-                    # Determine whose turn it is
-                    if not completed and players:
-                        try:
-                            move_history_data = json.loads(move_history) if move_history else []
-                            if move_history_data:
-                                player_turn = "N/A"  # Simplified for now
-                            else:
-                                player_turn = players[0]['username'] if players else "N/A"
-                        except:
-                            player_turn = "N/A"
-                    else:
-                        player_turn = "Completed" if completed else "N/A"
-                    
-                    # Get last move info
-                    p_act = ""
-                    last_move_date = None
-                    if move_history:
-                        try:
-                            move_history_data = json.loads(move_history)
-                            if move_history_data:
-                                last_move = move_history_data[-1]
-                                p_act = last_move.get('action', '')
-                                last_move_date = last_move.get('timestamp')
-                        except:
-                            pass
-                    
-                    player_games["kessel"].append({
-                        "id": game_id,
-                        "players": players,
-                        "created_at": created_at,
-                        "completed": completed,
-                        "player_turn": player_turn,
-                        "p_act": p_act,
-                        "move_history": json.loads(move_history) if move_history else None,
-                        "last_move_date": last_move_date
-                    })
-            except (json.JSONDecodeError, KeyError):
-                continue
-        
+
+        loaders = [
+            ("traditional", TraditionalGame, "traditional_games"),
+            ("corellianSpike", CorellianSpikeGame, "corellian_spike_games"),
+            ("kessel", KesselGame, "kessel_games"),
+        ]
+        for key, gameClass, tableName in loaders:
+            rows = db.execute(f"SELECT * FROM {tableName} ORDER BY created_at DESC").fetchall()
+            for game_row in rows:
+                try:
+                    game = gameClass.fromDb(game_row)
+                    if game.containsPlayer(id=player_id):
+                        player_games[key].append(publicGameListing(game))
+                except (json.JSONDecodeError, KeyError, TypeError, IndexError, ValueError):
+                    continue
+
         return player_games
     
     # Get player's games
@@ -1221,8 +1133,8 @@ def register():
     db.execute("INSERT INTO users (username, hash) VALUES(?, ?)", [username, str(passHash)])
     getConn().commit()
 
-    # Redirect user to home page
-    return jsonify({"message": "Registered!"}), 200
+    token = createSession(getConn(), username)
+    return jsonify({"message": "Registered!", "username": username, "token": token}), 200
 
 def getGameFromDb(game_variant, game_id):
 
@@ -1270,9 +1182,10 @@ def host():
     # Authenticate User
     username = request.json.get("username")
     password = request.json.get("password")
-    check = checkLogin(getConn(), username, password)
+    check = authenticateRequest(getConn(), request.json)
     if check["status"] != 200:
         return jsonify({"message": check["message"]}), check["status"]
+    username = check.get("username") or username
 
     # Get User ID
     db.execute("SELECT id FROM users WHERE username = ?", [username])
@@ -1344,9 +1257,10 @@ def preferences():
     # Authenticate User
     username = jsonData.get("username")
     password = jsonData.get("password")
-    check = checkLogin(getConn(), username, password)
+    check = authenticateRequest(getConn(), jsonData)
     if check["status"] != 200:
         return jsonify({"message": check["message"]}), check["status"]
+    username = check.get("username") or username
 
     # Get User ID
     db.execute("SELECT id FROM users WHERE username = ?", [username])
@@ -1378,11 +1292,11 @@ def gameAction(clientInfo):
     db = getConn().cursor()
 
     # Authenticate User
-    username = clientInfo["username"]
-    password = clientInfo["password"]
-    check = checkLogin(getConn(), username, password)
+    username = clientInfo.get("username")
+    check = authenticateRequest(getConn(), clientInfo)
     if check["status"] != 200:
         return jsonify({"message": check["message"]}), check["status"]
+    username = check.get("username") or username
 
     user_id = db.execute("SELECT id FROM users WHERE username = ?", [username]).fetchone()
 

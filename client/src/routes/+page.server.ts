@@ -1,21 +1,23 @@
 /** @type {import('./$types').PageServerLoad} */
 
-import { backendPostRequest, checkLogin, getPreferences } from "$lib";
+import { backendPostRequest, checkSession, SESSION_COOKIE } from "$lib";
 
 const BACKEND_URL = import.meta.env.VITE_BACKEND_URL;
 
 export async function load({ cookies, platform }) {
 
-    let loggedIn;
-    const username = cookies.get("username");
-    const password = cookies.get("password");
-    if (!username || !password) {
+    const token = cookies.get(SESSION_COOKIE);
+    if (!token) {
         return {loggedIn: false};
     }
-    
-	loggedIn = await checkLogin(username, password, BACKEND_URL);
+
+    const session = await checkSession(token, BACKEND_URL);
+    if (!session) {
+        return {loggedIn: false};
+    }
 
     return {
-        gamesData: await backendPostRequest(username, password, BACKEND_URL + "/")
+        loggedIn: true,
+        gamesData: await backendPostRequest(token, BACKEND_URL + "/")
     }
 }

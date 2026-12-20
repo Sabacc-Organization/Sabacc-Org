@@ -166,7 +166,8 @@ class CorellianSpikePlayer(Player):
             'bet': self.bet,
             'hand': self.hand.toDict(),
             'folded': self.folded,
-            'lastAction': self.lastAction
+            'lastAction': self.lastAction,
+            'contributed': getattr(self, 'contributed', 0)
         }
 
     @staticmethod
@@ -178,7 +179,9 @@ class CorellianSpikePlayer(Player):
 
     @staticmethod
     def fromDict(dict: dict):
-        return CorellianSpikePlayer(id=dict['id'],username=dict['username'],credits=dict['credits'],bet=dict['bet'],hand=CorellianSpikeHand.fromDict(dict['hand']),folded=dict['folded'],lastAction=dict['lastAction'])
+        player = CorellianSpikePlayer(id=dict['id'],username=dict['username'],credits=dict['credits'],bet=dict['bet'],hand=CorellianSpikeHand.fromDict(dict['hand']),folded=dict['folded'],lastAction=dict['lastAction'])
+        player.contributed = dict.get('contributed', 0)
+        return player
 
 
 # Default Game Settings
@@ -200,7 +203,7 @@ class CorellianSpikeGame(Game):
 
     def __init__(self, players:list, id:int=None, deck:object=None, discardPile:list=None, player_turn:int=None, p_act='', hand_pot=0, sabacc_pot=0, sabacc_pot_ante=10, phase='card', round=1, shift=False, completed=False, settings=defaultSettings, created_at=None, move_history=None):
         super().__init__(players=players, id=id, player_turn=player_turn, p_act=p_act, deck=deck, phase=phase, cycle_count=round, completed=completed, settings=settings, created_at=created_at, move_history=move_history)
-        self.hand_pot = hand_pot
+        self.hand_pot = HandPot.fromDb(hand_pot)
         self.sabacc_pot = sabacc_pot
         self.sabaccPotAnte = sabacc_pot_ante
         self._shift = shift
@@ -245,7 +248,7 @@ class CorellianSpikeGame(Game):
         if db:
             db.execute("INSERT INTO corellian_spike_games (players, hand_pot, sabacc_pot, deck, discard_pile, player_turn, p_act, settings) VALUES(?, ?, ?, ?, ?, ?, ?, ?)", [
                 game.playersToDb(),
-                game.hand_pot,
+                game.handPotForDb(),
                 game.sabacc_pot,
                 game.deckToDb(),
                 game.discardPileToDb(),
@@ -360,6 +363,35 @@ class CorellianSpikeGame(Game):
 
         return
     
+    def isSabaccHand(self, bestHand) -> bool:
+        if bestHand is None:
+            return False
+        return bestHand < 18
+
+    def evaluatePotWinner(self, eligiblePlayers: list, potCredits: int):
+        if len(eligiblePlayers) == 0:
+            return None, None, ""
+        if len(eligiblePlayers) == 1:
+            player = eligiblePlayers[0]
+            rank = player.hand.getRanking(self.settings["HandRanking"])
+            return player, rank, f"{player.username} won with {CorellianSpikeHand.WAYNE_HANDS[rank]} (#{rank})"
+
+        originalActive = self.players
+        # determineWinner uses getActivePlayers(); temporarily evaluate only eligible players
+        foldedStates = [(p, p.folded) for p in self.players]
+        try:
+            for p in self.players:
+                p.folded = p not in eligiblePlayers
+            winData = self.determineWinner()
+        finally:
+            for p, folded in foldedStates:
+                p.folded = folded
+            self.players = originalActive
+
+        if not winData:
+            return None, None, ""
+        return winData["winner"], winData["winner"].hand.getRanking(self.settings["HandRanking"]), winData["winStr"]
+
     def getVariant(self):
         return Game_Variant.CORELLIAN_SPIKE
 
@@ -376,7 +408,7 @@ class CorellianSpikeGame(Game):
         return {
             'id': self.id,
             'players': [player.toDict() for player in self.players],
-            'hand_pot': self.hand_pot,
+            'hand_pot': self.ensureHandPot().toDict(),
             'sabacc_pot': self.sabacc_pot,
             'phase': self.phase,
             'deck': self.deck.toDict(),
@@ -392,7 +424,7 @@ class CorellianSpikeGame(Game):
         }
 
     def toDb(self, includeId=False):
-        dbGame = [self.id, self.playersToDb(), self.hand_pot, self.sabacc_pot, self.phase, self.deckToDb(), self.discardPileToDb(), self.player_turn, self.p_act, self.cycle_count, self._shift, self.completed, self.settingsToDb(), self.created_at, self.moveHistoryToDb()]
+        dbGame = [self.id, self.playersToDb(), self.handPotForDb(), self.sabacc_pot, self.phase, self.deckToDb(), self.discardPileToDb(), self.player_turn, self.p_act, self.cycle_count, self._shift, self.completed, self.settingsToDb(), self.created_at, self.moveHistoryToDb()]
         if includeId == False:
             dbGame.pop(0)
 
@@ -446,14 +478,14 @@ class CorellianSpikeGame(Game):
     # player buys from the deck for 5 credits
     def buyFromDeck(self, player:CorellianSpikePlayer):
         player.credits -= self.settings["DeckDrawCost"]
-        self.hand_pot += self.settings["DeckDrawCost"]
+        self.ensureHandPot().addToMainPot(self.settings["DeckDrawCost"])
         player.lastAction = "buys from deck"
         return self._playerDrawFromDeck(player)
 
     # player buys top discard for 10 creds
     def buyFromDiscard(self, player:CorellianSpikePlayer):
         player.credits -= self.settings["DiscardDrawCost"]
-        self.hand_pot += self.settings["DiscardDrawCost"]
+        self.ensureHandPot().addToMainPot(self.settings["DiscardDrawCost"])
         player.lastAction = "buys from discard"
         card = self._playerDrawDiscard(player)
         return card
@@ -461,7 +493,7 @@ class CorellianSpikeGame(Game):
     # player discards a card, then draws one
     def tradeWithDeck(self, player:CorellianSpikePlayer, tradeCardIndex:int):
         player.credits -= self.settings["DeckTradeCost"]
-        self.hand_pot += self.settings["DeckTradeCost"]
+        self.ensureHandPot().addToMainPot(self.settings["DeckTradeCost"])
         player.lastAction = "trades with deck"
         drawnCard = self._playerDrawFromDeck(player)
         self._playerDiscard(player, tradeCardIndex)
@@ -470,7 +502,7 @@ class CorellianSpikeGame(Game):
     # player draws top discard, then discards a card
     def tradeWithDiscard(self, player:CorellianSpikePlayer, tradeCardIndex):
         player.credits -= self.settings["DiscardTradeCost"]
-        self.hand_pot += self.settings["DiscardTradeCost"]
+        self.ensureHandPot().addToMainPot(self.settings["DiscardTradeCost"])
         player.lastAction = "trades with discard"
         drawnCard = self._playerDrawDiscard(player)
         self._playerDiscard(player, tradeCardIndex)
@@ -479,7 +511,7 @@ class CorellianSpikeGame(Game):
     # player discards for increasing price
     def playerDiscardAction(self, player:CorellianSpikePlayer, discardCardIndex:int):
         player.credits -= self.settings["DiscardCosts"][self.cycle_count]
-        self.hand_pot += self.settings["DiscardCosts"][self.cycle_count]
+        self.ensureHandPot().addToMainPot(self.settings["DiscardCosts"][self.cycle_count])
         player.lastAction = "discards"
         self._playerDiscard(player, discardCardIndex)
 
@@ -502,7 +534,7 @@ class CorellianSpikeGame(Game):
         gameObj = CorellianSpikeGame(
             id=game[0],
             players=[CorellianSpikePlayer.fromDb(player) for player in json.loads(game[1])],
-            hand_pot=game[2],
+            hand_pot=HandPot.fromDb(game[2]),
             sabacc_pot=game[3],
             phase=game[4],
             deck=CorellianSpikeDeck.fromDb(game[5]),
@@ -524,7 +556,7 @@ class CorellianSpikeGame(Game):
         return CorellianSpikeGame(
             id=dict['id'],
             players=[CorellianSpikePlayer.fromDict(player) for player in dict['players']],
-            hand_pot=dict['hand_pot'],
+            hand_pot=HandPot.fromDict(dict['hand_pot']),
             sabacc_pot=dict['sabacc_pot'],
             phase=dict['phase'],
             deck=CorellianSpikeDeck.fromDict(dict['deck']),
@@ -603,8 +635,8 @@ class CorellianSpikeGame(Game):
             winStr = None
             if len(players) == 1:
                 winningPlayer = players[0]
-                winningPlayer.credits += self.hand_pot
-                self.hand_pot = 0
+                winningPlayer.credits += self.ensureHandPot().getTotal()
+                self.hand_pot.reset()
                 winStr = f"{winningPlayer.username} wins!"
                 self.completed = True
                 nextPlayerIndex = 0
@@ -626,7 +658,7 @@ class CorellianSpikeGame(Game):
                 self.deckToDb(),
                 self.discardPileToDb(),
                 self.playersToDb(),
-                self.hand_pot,
+                self.handPotForDb(),
                 self.sabacc_pot,
                 self.phase,
                 self.player_turn,
@@ -636,7 +668,7 @@ class CorellianSpikeGame(Game):
             ]
             db.execute("UPDATE corellian_spike_games SET deck = ?, discard_pile = ?, players = ?, hand_pot = ?, sabacc_pot = ?, phase = ?, player_turn = ?, p_act = ?, completed = ? WHERE game_id = ?", dbList)
 
-        elif (self.phase == "betting" and self.completed == False) and ((params['action'] in ["fold", "check", "bet", "call", "raise"] and self.player_turn == player.id) or params['action'] == "quit"):
+        elif (self.phase == "betting" and self.completed == False) and ((params['action'] in ["fold", "check", "bet", "call", "raise", "allIn"] and self.player_turn == player.id) or params['action'] == "quit"):
             self.betPhaseAction(params, player, db)
 
         elif (self.phase == "shift" and self.completed == False) and ((params["action"] == "shift" and self.player_turn == player.id) or params["action"] == "quit"):
@@ -646,22 +678,13 @@ class CorellianSpikeGame(Game):
             if self.cycle_count > 2:
                 self.cycle_count -= 1 # we love coding
                 self.completed = True
-                winData = self.determineWinner()
-
-                winningPlayer = self.getPlayer(id=winData["winner"].id)
-                winningPlayer.credits += self.hand_pot
-                self.hand_pot = 0
-                if winData["0"]:
-                    winningPlayer.credits += self.sabacc_pot
-                    self.sabacc_pot = 0
-
-                self.p_act += "; " + f"{winData['winStr']}"
+                self.evaluatePots()
 
             dbList = [
                 self.phase,
                 self.cycle_count,
                 self.playersToDb(),
-                self.hand_pot,
+                self.handPotForDb(),
                 self.sabacc_pot,
                 self.p_act,
                 self.completed,
@@ -675,7 +698,7 @@ class CorellianSpikeGame(Game):
 
             dbList = [
                 self.playersToDb(), 
-                self.hand_pot,
+                self.handPotForDb(),
                 self.sabacc_pot,
                 self.phase,
                 self.deckToDb(),

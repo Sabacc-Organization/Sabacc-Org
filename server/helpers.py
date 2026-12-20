@@ -12,6 +12,9 @@ import copy
 import json
 from typing import Union
 from enum import Enum
+import hashlib
+import secrets
+from datetime import datetime, timedelta, timezone
 
 # Get config.yml data
 config = {}
@@ -145,8 +148,115 @@ class Hand:
             return
         self.cards.sort(key=(lambda x: x.val))
 
+class HandPot:
+    """
+    Hand pots are a list of dicts: {"credits": int, "eligiblePlayers": [player ids]}.
+    The main pot is always last. Side pots are formed from unmatched all-in bets.
+    """
+
+    def __init__(self, pots: list = None):
+        if pots is None:
+            self.pots = [{"credits": 0, "eligiblePlayers": []}]
+        else:
+            self.pots = copy.deepcopy(pots)
+            if len(self.pots) == 0:
+                self.pots = [{"credits": 0, "eligiblePlayers": []}]
+
+    def getTotal(self) -> int:
+        return sum(int(pot.get("credits", 0)) for pot in self.pots)
+
+    def getMainPot(self) -> dict:
+        return self.pots[-1]
+
+    def addToMainPot(self, amount: int):
+        if amount:
+            self.pots[-1]["credits"] += int(amount)
+
+    def setEligiblePlayers(self, playerIds: list):
+        self.pots[-1]["eligiblePlayers"] = list(playerIds)
+
+    def removePlayerFromAll(self, playerId: int):
+        for pot in self.pots:
+            if playerId in pot["eligiblePlayers"]:
+                pot["eligiblePlayers"].remove(playerId)
+
+    def reset(self, eligiblePlayerIds: list = None):
+        self.pots = [{"credits": 0, "eligiblePlayers": list(eligiblePlayerIds) if eligiblePlayerIds else []}]
+
+    def rebuildFromContributions(self, players: list):
+        """
+        Rebuild pots from each player's contributed total for this hand.
+        Folded players' chips stay in the pots as dead money.
+        Main pot (lowest shared contribution, broadest eligibility) is last.
+        """
+        contributors = [p for p in players if getattr(p, "contributed", 0) > 0]
+        if len(contributors) == 0:
+            eligible = [p.id for p in players if not p.folded]
+            self.reset(eligible)
+            return
+
+        levels = sorted(set(p.contributed for p in contributors))
+        newPots = []
+        previousLevel = 0
+        for level in levels:
+            layerPlayers = [p for p in contributors if p.contributed > previousLevel]
+            credits = (level - previousLevel) * len(layerPlayers)
+            eligible = [p.id for p in layerPlayers if (not p.folded) and p.contributed >= level]
+            if credits > 0:
+                newPots.append({"credits": credits, "eligiblePlayers": eligible})
+            previousLevel = level
+
+        # Main pot last, as specified: evaluate from the end of the list.
+        newPots.reverse()
+        merged = []
+        for pot in newPots:
+            if merged and merged[-1]["eligiblePlayers"] == pot["eligiblePlayers"]:
+                merged[-1]["credits"] += pot["credits"]
+            else:
+                merged.append(pot)
+        self.pots = merged if merged else [{"credits": 0, "eligiblePlayers": [p.id for p in players if not p.folded]}]
+
+    def toDict(self) -> list:
+        return copy.deepcopy(self.pots)
+
+    def toDb(self) -> str:
+        return json.dumps(self.pots)
+
+    @staticmethod
+    def fromDict(data) -> 'HandPot':
+        if isinstance(data, HandPot):
+            return HandPot(data.pots)
+        if isinstance(data, list):
+            return HandPot(data)
+        if isinstance(data, dict) and "credits" in data:
+            return HandPot([data])
+        return HandPot.fromDb(data)
+
+    @staticmethod
+    def fromDb(data) -> 'HandPot':
+        if isinstance(data, HandPot):
+            return HandPot(data.pots)
+        if isinstance(data, str):
+            try:
+                parsed = json.loads(data)
+            except json.JSONDecodeError:
+                if data.isdigit():
+                    pot = HandPot()
+                    pot.pots[0]["credits"] = int(data)
+                    return pot
+                return HandPot()
+            return HandPot.fromDict(parsed)
+        if isinstance(data, list):
+            return HandPot(data)
+        if isinstance(data, int):
+            pot = HandPot()
+            pot.pots[0]["credits"] = data
+            return pot
+        return HandPot()
+
+
 class Player:
-    def __init__(self, id:int, username:str, credits:int, bet:int, hand:object, folded:bool, lastAction:str):
+    def __init__(self, id:int, username:str, credits:int, bet:int, hand:object, folded:bool, lastAction:str, contributed:int=0):
         self.id = id
         self.username = username
         if type(credits) == int:
@@ -160,6 +270,7 @@ class Player:
         self.hand = copy.deepcopy(hand)
         self.folded = folded
         self.lastAction = lastAction
+        self.contributed = contributed if contributed is not None else 0
 
     @abstractmethod
     def getVariant(self) -> Game_Variant:
@@ -193,8 +304,13 @@ class Player:
         self.lastAction = "folded"
     
     def makeBet(self, creditAmount: int, absolute: bool = True):
+        previousBet = self.getBet()
         if absolute:
-            self.credits -= creditAmount - self.getBet()
+            additional = creditAmount - self.getBet()
+            if additional > self.credits:
+                additional = max(self.credits, 0)
+                creditAmount = self.getBet() + additional
+            self.credits -= additional
             self.bet = creditAmount
         else:
             self.bet = self.bet if creditAmount == 0 else self.getBet()
@@ -202,6 +318,10 @@ class Player:
             if not self.bet:
                 self.bet = 0
             self.bet += creditAmount
+
+        added = self.getBet() - previousBet
+        if added > 0:
+            self.contributed += added
 
         if creditAmount != 0:
             self.lastAction = f'bets {creditAmount}'
@@ -309,10 +429,13 @@ class Game:
             self.players.append(self.players.pop(0))
 
         for player in self.players:
-            player.credits -= (self.settings["HandPotAnte"] + self.settings["SabaccPotAnte"]) # Make users pay Sabacc and Hand pot Antes
+            anteDue = self.settings["HandPotAnte"] + self.settings["SabaccPotAnte"]
+            paid = min(anteDue, max(player.credits, 0))
+            player.credits -= paid
             player.bet = None # reset bets
             player.folded = False # reset folded
             player.lastAction = '' # reset last action
+            player.contributed = min(self.settings["HandPotAnte"], paid)
 
         # Variant specific stuff
         if self.getVariant() == Game_Variant.TRADITIONAL:
@@ -336,25 +459,38 @@ class Game:
         for player in self.players:
             player.hand.cards = [self.drawFromDeck(), self.drawFromDeck()]
 
+    def ensureHandPot(self):
+        if not isinstance(self.hand_pot, HandPot):
+            self.hand_pot = HandPot.fromDb(self.hand_pot)
+        return self.hand_pot
+
+    def handPotForDb(self):
+        return self.ensureHandPot().toDb()
+
     def startFirstBettingPhase(self): # blinds and antes
         # Antes (Pots)
-        self.hand_pot = self.settings["HandPotAnte"] * len(self.getActivePlayers())
-        self.sabacc_pot += self.settings["SabaccPotAnte"] * len(self.getActivePlayers())
+        activePlayers = self.getActivePlayers()
+        self.hand_pot = HandPot()
+        self.hand_pot.reset([p.id for p in activePlayers])
+        self.hand_pot.addToMainPot(self.settings["HandPotAnte"] * len(activePlayers))
+        self.sabacc_pot += self.settings["SabaccPotAnte"] * len(activePlayers)
 
         # Player turn (not PokerStyleBetting)
         self.player_turn = self.players[0].id
 
         # Blinds
         if self.settings["PokerStyleBetting"]:
-            activePlayers = self.getActivePlayers()
-
             smallBlind = activePlayers[1 % len(activePlayers)]
-            smallBlind.bet = self.settings["SmallBlind"]
-            smallBlind.credits -= self.settings["SmallBlind"]
+            smallBlindAmount = min(self.settings["SmallBlind"], smallBlind.credits)
+            smallBlind.bet = smallBlindAmount
+            smallBlind.credits -= smallBlindAmount
+            smallBlind.contributed += smallBlindAmount
 
             bigBlind = activePlayers[2 % len(activePlayers)]
-            bigBlind.bet = self.settings["BigBlind"]
-            bigBlind.credits -= self.settings["BigBlind"]
+            bigBlindAmount = min(self.settings["BigBlind"], bigBlind.credits)
+            bigBlind.bet = bigBlindAmount
+            bigBlind.credits -= bigBlindAmount
+            bigBlind.contributed += bigBlindAmount
 
             self.player_turn = activePlayers[3 % len(activePlayers)].id
     
@@ -422,8 +558,15 @@ class Game:
             elif self.settings["PokerStyleBetting"]:
                 if simpleNextPlayer == None:
                     simpleNextPlayer = players[0]
-                if simpleNextPlayer.getBet() < self.getGreatestBet() or simpleNextPlayer.bet == None:
-                    nextPlayer = simpleNextPlayer
+                startIdx = players.index(simpleNextPlayer)
+                candidate = None
+                for offset in range(len(players)):
+                    current = players[(startIdx + offset) % len(players)]
+                    if current.credits > 0:
+                        candidate = current
+                        break
+                if candidate is not None and (candidate.bet == None or candidate.getBet() < self.getGreatestBet()):
+                    nextPlayer = candidate
 
             return nextPlayer
         else:
@@ -503,6 +646,7 @@ class Game:
             db.execute(f"UPDATE {self.getVariant().value}_games SET players = ?, player_turn = ?, p_act = ? WHERE game_id = ?", dbList)
 
     def betPhaseAction(self, params:dict, player, db, modifyDb=True):
+        self.ensureHandPot()
         players = self.getActivePlayers()
 
         if params["action"] == "check":
@@ -513,26 +657,39 @@ class Game:
         elif params["action"] == "bet":
             if player.getBet() != self.getGreatestBet() or player.bet != None or players.index(player) != 0:
                 return
-            player.makeBet(params["amount"], True)
+            amount = params["amount"]
+            maxBet = player.getBet() + player.credits
+            if amount > maxBet:
+                amount = maxBet
+            player.makeBet(amount, True)
 
         elif params["action"] == 'call':
-            player.makeBet(self.getGreatestBet(), True)
-            player.lastAction = 'calls'
+            callAmount = min(self.getGreatestBet(), player.getBet() + player.credits)
+            player.makeBet(callAmount, True)
+            player.lastAction = 'calls' if callAmount >= self.getGreatestBet() else f'goes all in ({callAmount})'
+
+        elif params["action"] == 'allIn':
+            allInTotal = player.getBet() + max(player.credits, 0)
+            player.makeBet(allInTotal, True)
+            player.lastAction = f'goes all in ({allInTotal})'
 
         elif params["action"] == 'raise':
-            player.makeBet(params["amount"], True)
-            player.lastAction = f'raises to {params["amount"]}'
+            amount = params["amount"]
+            maxBet = player.getBet() + player.credits
+            if amount > maxBet:
+                amount = maxBet
+            player.makeBet(amount, True)
+            player.lastAction = f'raises to {amount}'
 
         nextPlayer = self.getNextPlayerInPhase(player)
 
         if params['action'] == "fold":
-            if self.settings["PokerStyleBetting"]:
-                self.hand_pot += player.getBet()
             player.fold(self.settings["PokerStyleBetting"])
+            self.hand_pot.removePlayerFromAll(player.id)
 
         elif params["action"] == "quit":
-            self.hand_pot += player.getBet()
             player.lastAction = "quit the game"
+            self.hand_pot.removePlayerFromAll(player.id)
             self.players.remove(player)
             if nextPlayer != None:
                 if nextPlayer.getBet() == self.getGreatestBet():
@@ -542,15 +699,13 @@ class Game:
 
         if len(players) == 1:
             winningPlayer = players[0]
-            winningPlayer.credits += self.hand_pot + winningPlayer.getBet()
-            self.hand_pot = 0
+            self.collectBetsIntoPots()
+            winningPlayer.credits += self.hand_pot.getTotal()
+            self.hand_pot.reset()
             winningPlayer.bet = None
 
-        if nextPlayer == None:
-            # add all bets to hand pot
-            for p in players:
-                self.hand_pot += p.getBet()
-                p.bet = None
+        if nextPlayer == None and len(players) > 1:
+            self.collectBetsIntoPots()
 
         # Update game object before db update
         self.phase = 'betting' if nextPlayer != None else self.getNextPhase()
@@ -561,7 +716,7 @@ class Game:
         if modifyDb:
             dbList = [
                 self.playersToDb(),
-                self.hand_pot,
+                self.handPotForDb(),
                 self.phase,
                 self.player_turn,
                 self.p_act,
@@ -570,6 +725,20 @@ class Game:
             ]
         
             db.execute(f"UPDATE {self.getVariant().value}_games SET players = ?, hand_pot = ?, phase = ?, player_turn = ?, p_act = ?, completed = ? WHERE game_id = ?", dbList)
+
+    def collectBetsIntoPots(self):
+        """Move current bets into the hand-pot structure, forming side pots when needed."""
+        self.ensureHandPot()
+        currentBets = sum(player.getBet() for player in self.players)
+        contributedTotal = sum(getattr(player, "contributed", 0) for player in self.players)
+        extraCredits = self.hand_pot.getTotal() - (contributedTotal - currentBets)
+        if extraCredits < 0:
+            extraCredits = 0
+        for player in self.players:
+            player.bet = None
+        self.hand_pot.rebuildFromContributions(self.players)
+        if extraCredits:
+            self.hand_pot.addToMainPot(extraCredits)
     
     def shiftPhaseAction(self, params:dict, player, db, modifyDb=True):
         if params["action"] == "shift":
@@ -587,12 +756,14 @@ class Game:
             self.p_act = shiftStr
             self.cycle_count += 1
         elif params["action"] == "quit":
+            self.ensureHandPot()
+            self.hand_pot.removePlayerFromAll(player.id)
             self.players.remove(player)
             self.p_act = player.username + " quit the game"
             if len(self.getActivePlayers()) == 1:
                 winningPlayer = self.getActivePlayers()[0]
-                winningPlayer.credits += self.hand_pot + winningPlayer.getBet()
-                self.hand_pot = 0
+                winningPlayer.credits += self.hand_pot.getTotal() + winningPlayer.getBet()
+                self.hand_pot.reset()
                 winningPlayer.bet = None
                 self.p_act += "; " + winningPlayer.username + " wins!"
                 self.completed = True
@@ -602,7 +773,7 @@ class Game:
         if modifyDb:
             dbList = [
                 self.phase,
-                self.hand_pot,
+                self.handPotForDb(),
                 self.deck.toDb(),
                 self.playersToDb(),
                 self.cycle_count,
@@ -615,6 +786,72 @@ class Game:
 
             db.execute(f"UPDATE {self.getVariant().value}_games SET phase = ?, hand_pot = ?, deck = ?, players = ?, cycle_count = ?, player_turn = ?, shift = ?, p_act = ?, completed = ? WHERE game_id = ?", dbList)
 
+    def evaluatePotWinner(self, eligiblePlayers: list, potCredits: int):
+        raise NotImplementedError("evaluatePotWinner is only used by traditional and Corellian Spike")
+
+    def isSabaccHand(self, bestHand) -> bool:
+        return False
+
+    def evaluatePots(self) -> dict:
+        """
+        Evaluate pots from the end of the list to the start.
+        Each pot is awarded to the best eligible hand. Side-pot credits are not
+        stranded if the overall best hand belongs to a short stack.
+        """
+        self.ensureHandPot()
+        results = []
+        mainWinner = None
+        mainBestHand = None
+        pActParts = []
+        numPots = len(self.hand_pot.pots)
+
+        for i in range(len(self.hand_pot.pots) - 1, -1, -1):
+            pot = self.hand_pot.pots[i]
+            isMainPot = (i == len(self.hand_pot.pots) - 1)
+            potLabel = "main pot" if isMainPot else f"side pot {numPots - 1 - i}"
+            eligiblePlayers = [p for p in self.players if p.id in pot["eligiblePlayers"] and not p.folded]
+
+            if len(eligiblePlayers) == 0:
+                if pot["credits"] > 0:
+                    self.sabacc_pot += pot["credits"]
+                    pActParts.append(f"{pot['credits']} credits from {potLabel} unclaimed and moved to the sabacc pot")
+                results.append({"credits": pot["credits"], "winner": None})
+                continue
+
+            if len(eligiblePlayers) == 1:
+                winner = eligiblePlayers[0]
+                bestHand = None
+                actionStr = ""
+            else:
+                winner, bestHand, actionStr = self.evaluatePotWinner(eligiblePlayers, pot["credits"])
+
+            if actionStr:
+                pActParts.append(actionStr)
+
+            if isMainPot:
+                mainWinner = winner
+                mainBestHand = bestHand
+
+            if winner is not None:
+                winner.credits += pot["credits"]
+                results.append({"credits": pot["credits"], "winner": winner})
+                pActParts.append(f"{winner.username} wins {pot['credits']} credits from {potLabel}")
+            else:
+                results.append({"credits": pot["credits"], "winner": None})
+
+        self.hand_pot.reset()
+
+        if mainWinner is not None and mainBestHand is not None and self.isSabaccHand(mainBestHand):
+            mainWinner.credits += self.sabacc_pot
+            pActParts.append(f"{mainWinner.username} wins {self.sabacc_pot} credits from sabacc pot")
+            self.sabacc_pot = 0
+
+        self.p_act = "; ".join(pActParts) if pActParts else "No winners"
+        return {
+            "mainWinner": mainWinner,
+            "mainBestHand": mainBestHand,
+            "results": results
+        }
 
     # abstract method for card actions (draw, trade, etc.)
     # each sub game class must override
@@ -669,6 +906,80 @@ def login_required(f):
             return redirect("/login")
         return f(*args, **kwargs)
     return decorated_function
+
+SESSION_TTL = timedelta(days=30)
+
+
+def hashSessionToken(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def createSession(conn: sqlite3.Connection, username: str) -> str:
+    token = secrets.token_urlsafe(32)
+    expiresAt = (datetime.now(timezone.utc) + SESSION_TTL).isoformat()
+    db = conn.cursor()
+    db.execute(
+        "INSERT INTO sessions (token_hash, username, expires_at) VALUES (?, ?, ?)",
+        [hashSessionToken(token), username, expiresAt],
+    )
+    conn.commit()
+    return token
+
+
+def deleteSession(conn: sqlite3.Connection, token: str):
+    if not token:
+        return
+    db = conn.cursor()
+    db.execute("DELETE FROM sessions WHERE token_hash = ?", [hashSessionToken(token)])
+    conn.commit()
+
+
+def checkSession(conn: sqlite3.Connection, username, token):
+    if not token:
+        return {"message": "Must provide session token", "status": 401}
+
+    db = conn.cursor()
+    db.execute(
+        "SELECT username, expires_at FROM sessions WHERE token_hash = ?",
+        [hashSessionToken(token)],
+    )
+    rows = getDictsForDB(db)
+    if not rows:
+        return {"message": "Invalid session", "status": 401}
+
+    sessionUsername = rows[0]["username"]
+    expiresAt = rows[0]["expires_at"]
+    try:
+        expiry = datetime.fromisoformat(expiresAt)
+        if expiry.tzinfo is None:
+            expiry = expiry.replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        deleteSession(conn, token)
+        return {"message": "Invalid session", "status": 401}
+
+    if expiry < datetime.now(timezone.utc):
+        deleteSession(conn, token)
+        return {"message": "Session expired", "status": 401}
+
+    if username and username != sessionUsername:
+        return {"message": "Session does not match username", "status": 401}
+
+    return {"message": "Logged in!", "status": 200, "username": sessionUsername}
+
+
+def authenticateRequest(conn: sqlite3.Connection, payload):
+    """Authenticate with a session token when present, otherwise a password."""
+    if payload is None:
+        return {"message": "Must provide login data", "status": 401}
+
+    username = payload.get("username")
+    token = payload.get("token")
+    password = payload.get("password")
+
+    if token:
+        return checkSession(conn, username, token)
+    return checkLogin(conn, username, password)
+
 
 # Attempt to Authenticate User
 def checkLogin(conn: sqlite3.Connection, username, password):

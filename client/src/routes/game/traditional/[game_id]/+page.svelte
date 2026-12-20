@@ -5,7 +5,7 @@
     /** @type {import('./$types').PageData} */
 	export let data;
     let username = data.username;
-    let password = data.password;
+    let sessionToken = data.sessionToken;
     let dark = data.dark;
     let cardDesign = data.cardDesign;
     let theme = data.theme;
@@ -56,4 +56,4 @@
     }
 </script>
 
-<GameTemplate _game_variant={game_variant} _username={username} _password={password} _dark={dark} _cardDesign={cardDesign} _theme={theme} {renderCard} {renderBack}/>
+<GameTemplate _game_variant={game_variant} _username={username} _sessionToken={sessionToken} _dark={dark} _cardDesign={cardDesign} _theme={theme} {renderCard} {renderBack}/>

@@ -1,7 +1,6 @@
 /** @type {import('./$types').Actions} */
 
-
-import { checkLogin } from "$lib";
+import { checkSession, SESSION_COOKIE } from "$lib";
 
 const BACKEND_URL = import.meta.env.VITE_BACKEND_URL;
 
@@ -9,11 +8,12 @@ import { redirect } from '@sveltejs/kit';
 
 /** @type {import('./$types').PageServerLoad} */
 export async function load({ cookies }) {
-    if (!cookies.get("username") || !cookies.get("password")) {
+    const token = cookies.get(SESSION_COOKIE);
+    if (!token) {
         throw redirect(303, "/login");
     }
-    
-	if (await checkLogin(cookies.get("username")!, cookies.get("password")!, BACKEND_URL) === false) {
+
+	if (await checkSession(token, BACKEND_URL) === null) {
         throw redirect(303, "/login");
     }
 
@@ -43,8 +43,6 @@ export const actions = {
             return {error: "Invalid data type"}
         }
 
-
-
         if (cardDesign !== "classic" && cardDesign !== "auto" && cardDesign !== "dark" && cardDesign !== "light" && cardDesign !== "pescado") {
             return {error: "Invalid card design"}
         }
@@ -54,8 +52,7 @@ export const actions = {
         }
 
         let requestData = {
-            username: cookies.get("username"),
-            password: cookies.get("password"),
+            token: cookies.get(SESSION_COOKIE),
             dark: darkBool,
             theme: theme,
             cardDesign: cardDesign

@@ -13,7 +13,7 @@
         header,
         theme,
         username,
-        password,
+        sessionToken,
         dark,
         cardDesign,
         resetGameStores,
@@ -36,7 +36,7 @@
     // Data passed from +page.svelte
     export let _game_variant: string;
     export let _username: string;
-    export let _password: string;
+    export let _sessionToken: string;
     export let _dark: boolean;
     export let _cardDesign: string;
     export let _theme: string;
@@ -44,7 +44,7 @@
     // Updating sharedValues according to passed data
     $game_variant = _game_variant;
     $username = _username;
-    $password = _password;
+    $sessionToken = _sessionToken;
     $dark = _dark;
     $cardDesign = _cardDesign;
     $theme = _theme;

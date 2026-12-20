@@ -1,15 +1,13 @@
 /** @type {import('./$types').PageServerLoad} */
 
-import { checkLogin, getPreferences } from "$lib";
+import { checkSession, getPreferences, SESSION_COOKIE } from "$lib";
 
 const BACKEND_URL = import.meta.env.VITE_BACKEND_URL;
 
 export async function load({ cookies, platform }) {
 
-    let loggedIn;
-    const username = cookies.get("username");
-    const password = cookies.get("password");
-    if (!username || !password) {
+    const token = cookies.get(SESSION_COOKIE);
+    if (!token) {
         return {
             loggedIn: false,
             dark: false,
@@ -17,13 +15,22 @@ export async function load({ cookies, platform }) {
             cardDesign: "pescado"
         };
     }
-    
-	loggedIn = await checkLogin(username, password, BACKEND_URL);
-    let preferences: {"dark": boolean, "theme": string, "cardDesign": string} = await getPreferences(username, password, BACKEND_URL);
+
+    const session = await checkSession(token, BACKEND_URL);
+    if (!session) {
+        return {
+            loggedIn: false,
+            dark: false,
+            theme: "modern",
+            cardDesign: "pescado"
+        };
+    }
+
+    let preferences: {"dark": boolean, "theme": string, "cardDesign": string} = await getPreferences(token, BACKEND_URL);
 
     return {
-        loggedIn: loggedIn,
-        username: username,
+        loggedIn: true,
+        username: session.username,
         dark: preferences["dark"],
         theme: preferences["theme"],
         cardDesign: preferences["cardDesign"]

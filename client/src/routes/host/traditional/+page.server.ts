@@ -22,8 +22,7 @@ export const actions = {
         let smallBlind: string | number | undefined = formData.get('smallBlind')?.toString();
         let bigBlind: string | number | undefined = formData.get('bigBlind')?.toString();
 
-        const username = cookies.get("username");
-        const password = cookies.get("password");
+        const token = cookies.get("session");
 
         let players = [];
         if (player2) {
@@ -98,8 +97,8 @@ export const actions = {
             return {error: "You cannot play alone"}
         }
 
-        if (players.indexOf(username!) != -1) {
-            return {error: "You cannot play with yourself"};
+        if (!token) {
+            throw redirect(303, "/login");
         }
 
         for (let i = 0; i < players.length; i++) {
@@ -114,8 +113,7 @@ export const actions = {
         try {
 
             let requestData = {
-                "username": username,
-                "password": password,
+                "token": token,
                 "players": players,
                 "game_variant": "traditional",
                 "settings": {

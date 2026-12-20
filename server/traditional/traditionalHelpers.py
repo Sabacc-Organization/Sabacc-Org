@@ -152,7 +152,8 @@ class TraditionalPlayer(Player):
             'bet': self.bet,
             'hand': self.hand.toDict(),
             'folded': self.folded,
-            'lastAction': self.lastAction
+            'lastAction': self.lastAction,
+            'contributed': getattr(self, 'contributed', 0)
         }
 
     @staticmethod
@@ -165,7 +166,9 @@ class TraditionalPlayer(Player):
 
     @staticmethod
     def fromDict(dict: dict):
-        return TraditionalPlayer(id=dict['id'],username=dict['username'],credits=dict['credits'],bet=dict['bet'],hand=TraditionalHand.fromDict(dict['hand']),folded=dict['folded'],lastAction=dict['lastAction'])
+        player = TraditionalPlayer(id=dict['id'],username=dict['username'],credits=dict['credits'],bet=dict['bet'],hand=TraditionalHand.fromDict(dict['hand']),folded=dict['folded'],lastAction=dict['lastAction'])
+        player.contributed = dict.get('contributed', 0)
+        return player
 
     def calcHandVal(self):
         cardVals = self.hand.getListOfVals()
@@ -221,7 +224,7 @@ class TraditionalGame(Game):
             created_at = created_at,
             move_history = move_history
         )
-        self.hand_pot = hand_pot
+        self.hand_pot = HandPot.fromDb(hand_pot)
         self.sabacc_pot = sabacc_pot
         self._shift = shift
 
@@ -252,7 +255,7 @@ class TraditionalGame(Game):
         game.nextRound(rotateDealer=False)
 
         if db:
-            db.execute("INSERT INTO traditional_games (players, hand_pot, sabacc_pot, deck, player_turn, p_act, settings) VALUES(?, ?, ?, ?, ?, ?, ?)", [game.playersToDb(), game.hand_pot, game.sabacc_pot, game.deckToDb(), game.player_turn, game.p_act, game.settingsToDb()])
+            db.execute("INSERT INTO traditional_games (players, hand_pot, sabacc_pot, deck, player_turn, p_act, settings) VALUES(?, ?, ?, ?, ?, ?, ?)", [game.playersToDb(), game.handPotForDb(), game.sabacc_pot, game.deckToDb(), game.player_turn, game.p_act, game.settingsToDb()])
 
         return game
 
@@ -260,7 +263,7 @@ class TraditionalGame(Game):
         return Game_Variant.TRADITIONAL
 
     def toDb(self, includeId=False):
-        dbGame = [self.id, self.playersToDb(), self.hand_pot, self.sabacc_pot, self.phase, self.deck.toDb(), self.player_turn, self.p_act, self.cycle_count, self._shift, self.completed, self.settingsToDb(), self.created_at, self.moveHistoryToDb()]
+        dbGame = [self.id, self.playersToDb(), self.handPotForDb(), self.sabacc_pot, self.phase, self.deck.toDb(), self.player_turn, self.p_act, self.cycle_count, self._shift, self.completed, self.settingsToDb(), self.created_at, self.moveHistoryToDb()]
         if includeId == False:
             dbGame.pop(0)
 
@@ -276,7 +279,7 @@ class TraditionalGame(Game):
         return {
             'id': self.id,
             'players': [player.toDict() for player in self.players],
-            'hand_pot': self.hand_pot,
+            'hand_pot': self.ensureHandPot().toDict(),
             'sabacc_pot': self.sabacc_pot,
             'phase': self.phase,
             'deck': self.deck.toDict(),
@@ -295,7 +298,7 @@ class TraditionalGame(Game):
         gameObj = TraditionalGame(
             id=game[0],
             players=[TraditionalPlayer.fromDb(player) for player in json.loads(game[1])],
-            hand_pot=game[2],
+            hand_pot=HandPot.fromDb(game[2]),
             sabacc_pot=game[3],
             phase=game[4],
             deck=TraditionalDeck.fromDb(game[5]),
@@ -312,7 +315,7 @@ class TraditionalGame(Game):
 
     @staticmethod
     def fromDict(dict:dict):
-        return TraditionalGame(id=dict['id'],players=[TraditionalPlayer.fromDict(player) for player in dict['players']],deck=TraditionalDeck.fromDict(dict['deck']),player_turn=dict['player_turn'],p_act=dict['p_act'],hand_pot=dict['hand_pot'],sabacc_pot=dict['sabacc_pot'],phase=dict['phase'],cycle_count=dict['cycle_count'],shift=dict['shift'],completed=dict['completed'],settings=dict['settings'],created_at=dict['created_at'],move_history=dict['move_history'])
+        return TraditionalGame(id=dict['id'],players=[TraditionalPlayer.fromDict(player) for player in dict['players']],deck=TraditionalDeck.fromDict(dict['deck']),player_turn=dict['player_turn'],p_act=dict['p_act'],hand_pot=HandPot.fromDict(dict['hand_pot']),sabacc_pot=dict['sabacc_pot'],phase=dict['phase'],cycle_count=dict['cycle_count'],shift=dict['shift'],completed=dict['completed'],settings=dict['settings'],created_at=dict['created_at'],move_history=dict['move_history'])
 
     def _reshuffle(self):
         # exclude cards in (active) players' hands
@@ -359,6 +362,41 @@ class TraditionalGame(Game):
             winner = winningPlayers[0]
 
         return winner, bestHand, bombedOutPlayers
+
+    def isSabaccHand(self, bestHand) -> bool:
+        if bestHand is None:
+            return False
+        if bestHand == SpecialHands.IDIOTS_ARRAY:
+            return True
+        if bestHand == SpecialHands.FAIRY_EMPRESS:
+            return False
+        return abs(bestHand) == 23
+
+    def evaluatePotWinner(self, eligiblePlayers: list, potCredits: int, suddenDemise=False):
+        if suddenDemise:
+            for player in eligiblePlayers:
+                player.hand.cards.append(self.drawFromDeck())
+
+        winningPlayers, bestHand, bombedOutPlayers = TraditionalGame.calcWinners(eligiblePlayers)
+        actionParts = []
+
+        if winningPlayers is None or len(winningPlayers) == 0:
+            if potCredits > 0:
+                self.sabacc_pot += potCredits
+                actionParts.append(f"{potCredits} credits transferred to sabacc pot")
+            return None, None, "; ".join(actionParts)
+
+        if len(winningPlayers) > 1:
+            tiedNames = ", ".join([p.username for p in winningPlayers])
+            actionParts.append(f"{tiedNames} tied; sudden demise")
+            sdWinner, sdBestHand, sdActionStr = self.evaluatePotWinner(winningPlayers, potCredits, suddenDemise=True)
+            if sdActionStr:
+                actionParts.append(sdActionStr)
+            return sdWinner, sdBestHand, "; ".join(actionParts)
+
+        winner = winningPlayers[0]
+        actionParts.append(f"{winner.username} wins the pot")
+        return winner, bestHand, "; ".join(actionParts)
 
     def whoCalledAlderaan(self):
         for player in self.getActivePlayers():
@@ -461,8 +499,8 @@ class TraditionalGame(Game):
         # If this action was from the last player
         if len(players) == 1:
             winningPlayer = players[0]
-            winningPlayer.credits += self.hand_pot
-            self.hand_pot = 0
+            winningPlayer.credits += self.ensureHandPot().getTotal()
+            self.hand_pot.reset()
             winStr = f"{winningPlayer.username} wins!"
             self.completed = True
         elif len(players) == 0:
@@ -470,39 +508,20 @@ class TraditionalGame(Game):
         elif not nextPlayer:
             nextPlayer = players[0]
             if self.phase == "alderaan":
-                # Get end of game data
-                winner, bestHand, bombedOutPlayers = self.alderaan()
-
-                # Enact the bomb out transactions for all players that bombed out
-                bombOutPrice = int(round(self.hand_pot * .1))
+                bombOutPrice = int(round(self.ensureHandPot().getTotal() * .1))
+                bombedOutPlayers = []
+                for p in self.getActivePlayers():
+                    handVal = p.calcHandVal()
+                    tempVal = -22 if handVal == SpecialHands.FAIRY_EMPRESS else handVal
+                    if tempVal == 0 or (handVal != SpecialHands.IDIOTS_ARRAY and abs(tempVal) > 23):
+                        bombedOutPlayers.append(p)
                 for p in bombedOutPlayers:
                     p.credits -= bombOutPrice
                     self.sabacc_pot += bombOutPrice
 
-
-                # If someone won (i.e. not everyone bombed out)
-                if winner != None:
-                    # Give winner Hand Pot
-                    winner.credits += self.hand_pot
-                    self.hand_pot = 0
-
-                    # Give winner Sabacc Pot it they had a Sabacc
-                    if bestHand == SpecialHands.IDIOTS_ARRAY or (bestHand != SpecialHands.FAIRY_EMPRESS and abs(bestHand) == 23):
-                        winner.credits += self.sabacc_pot
-                        self.sabacc_pot = 0
-
-                    # Update game and winner string
-                    winStr = f"{winner.username} wins!"
-
-                    self.completed = True
-
-                # If no one won (i.e. everyone bombed out)
-                else:
-                    # Hand pot gets added to Sabacc Pot
-                    self.sabacc_pot += self.hand_pot
-
-                    # Update winStr
-                    winStr = "Everyone bombs out and loses!"
+                self.evaluatePots()
+                winStr = self.p_act
+                self.completed = True
             else:
                 self.phase = "shift"
 
@@ -521,7 +540,7 @@ class TraditionalGame(Game):
         dbList = [
             self.deck.toDb(),
             self.playersToDb(),
-            self.hand_pot,
+            self.handPotForDb(),
             self.sabacc_pot,
             self.phase,
             self.player_turn,
@@ -557,7 +576,7 @@ class TraditionalGame(Game):
             ]
             db.execute("UPDATE traditional_games SET players = ?, p_act = ? WHERE game_id = ?", dbList)
 
-        elif (self.phase == "betting" and self.completed == False) and ((params['action'] in ["fold", "check", "bet", "call", "raise"] and self.player_turn == player.id) or params['action'] == "quit"):
+        elif (self.phase == "betting" and self.completed == False) and ((params['action'] in ["fold", "check", "bet", "call", "raise", "allIn"] and self.player_turn == player.id) or params['action'] == "quit"):
             self.betPhaseAction(params, player, db)
 
         elif (self.phase in ["card", "alderaan"] and self.completed == False) and ((params["action"] in ["draw", "trade", "stand", "alderaan"] and self.player_turn == player.id) or params["action"] == "quit"):
@@ -571,7 +590,7 @@ class TraditionalGame(Game):
 
             dbList = [
                 self.playersToDb(),
-                self.hand_pot,
+                self.handPotForDb(),
                 self.sabacc_pot,
                 self.phase,
                 self.deck.toDb(),

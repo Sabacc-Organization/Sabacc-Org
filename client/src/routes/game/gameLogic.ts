@@ -17,7 +17,7 @@ import {
     orderedPlayers,
     header,
     isWaitingOnClick,
-    password,
+    sessionToken,
     betCreds,
     potsActive,
     betErr,
@@ -178,7 +178,7 @@ export function bet(action: string) {
 
             let clientInfo = {
                 "username": get(username),
-                "password": get(password),
+                "token": get(sessionToken),
                 "game_id": get(game_id),
                 "game_variant": get(game_variant),
                 "action": action,
@@ -207,6 +207,20 @@ export function call() {
     bet("call");
 }
 
+export function allIn() {
+    if (get(potsActive) !== true) return;
+    let clientInfo = {
+        "username": get(username),
+        "token": get(sessionToken),
+        "game_id": get(game_id),
+        "game_variant": get(game_variant),
+        "action": "allIn"
+    }
+    get(socket)!.emit('gameAction', clientInfo);
+    raising.set(false);
+    betCreds.set(0);
+}
+
 export function raise() {
     if (get(betCreds)! > get(raiseAmount) && get(betCreds)! <= get(game)["players"][get(u_dex)]['credits']) {
         bet("raise");
@@ -224,7 +238,7 @@ export function fold() {
 export function kesselDiscard(keep: boolean){
     let clientInfo = {
         "username": get(username),
-        "password": get(password),
+        "token": get(sessionToken),
         "game_id": get(game_id),
         "game_variant": get(game_variant),
         "action": "discard",
@@ -239,7 +253,7 @@ export function card(action: string) {
 
         let clientInfo = {
             "username": get(username),
-            "password": get(password),
+            "token": get(sessionToken),
             "game_id": get(game_id),
             "game_variant": get(game_variant),
             "action": action,
@@ -287,7 +301,7 @@ export function shift() {
 
         let clientInfo = {
             "username": get(username),
-            "password": get(password),
+            "token": get(sessionToken),
             "game_id": get(game_id),
             "game_variant": get(game_variant),
             "action": "shift"
@@ -302,7 +316,7 @@ export function shiftTokenUse(shiftToken: string) {
 
         let clientInfo = {
             "username": get(username),
-            "password": get(password),
+            "token": get(sessionToken),
             "game_id": get(game_id),
             "game_variant": get(game_variant),
             "action": "shiftTokenUse",
@@ -319,7 +333,7 @@ export function diceRoll() {
 
         let clientInfo = {
             "username": get(username),
-            "password": get(password),
+            "token": get(sessionToken),
             "game_id": get(game_id),
             "game_variant": get(game_variant),
             "action": action
@@ -335,7 +349,7 @@ export function dieChoice(index: number) {
 
         let clientInfo = {
             "username": get(username),
-            "password": get(password),
+            "token": get(sessionToken),
             "game_id": get(game_id),
             "game_variant": get(game_variant),
             "action": action,
@@ -351,7 +365,7 @@ export function shiftTokenSelect(shiftToken: string){
 
         let clientInfo = {
             "username": get(username),
-            "password": get(password),
+            "token": get(sessionToken),
             "game_id": get(game_id),
             "game_variant": get(game_variant),
             "shiftToken": shiftToken,
@@ -367,7 +381,7 @@ export function playerSelect(playerId: number) {
 
         let clientInfo = {
             "username": get(username),
-            "password": get(password),
+            "token": get(sessionToken),
             "game_id": get(game_id),
             "game_variant": get(game_variant),
             "action": "shiftTokenDetail",
@@ -382,7 +396,7 @@ export function nextHand() {
     if (get(game)["phase"] === "reveal" && get(game)["player_turn"] === get(user_id)) {
         let clientInfo = {
             "username": get(username),
-            "password": get(password),
+            "token": get(sessionToken),
             "game_id": get(game_id),
             "game_variant": get(game_variant),
             "action": "nextHand"
@@ -395,7 +409,7 @@ export function nextHand() {
 export function playAgain() {
     let clientInfo = {
         "username": get(username),
-        "password": get(password),
+        "token": get(sessionToken),
         "game_id": get(game_id),
         "game_variant": get(game_variant),
         "action": "playAgain"
@@ -435,7 +449,7 @@ export function quitGame() {
     if (confirm("Are you sure you want to quit the game?")) {
         let clientInfo = {
             "username": get(username),
-            "password": get(password),
+            "token": get(sessionToken),
             "game_id": get(game_id),
             "game_variant": variant,
             "action": "quit"

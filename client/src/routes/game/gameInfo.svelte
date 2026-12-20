@@ -48,6 +48,26 @@
 
     export let renderCard;
     export let renderBack;
+
+    $: handPot = $game["hand_pot"];
+    $: handPotTotal = Array.isArray(handPot)
+        ? handPot.reduce((sum: number, pot: {credits?: number}) => sum + (pot.credits ?? 0), 0)
+        : (handPot ?? 0);
+    $: handPotBreakdown = (() => {
+        if (!Array.isArray(handPot) || handPot.length <= 1) return "";
+        const usernameById: {[id: number]: string} = {};
+        for (const p of ($game["players"] ?? [])) {
+            usernameById[p.id] = p.username;
+        }
+        const lines: string[] = [];
+        for (let i = 0; i < handPot.length; i++) {
+            const pot = handPot[i];
+            const label = i === handPot.length - 1 ? "Main" : `Side ${i + 1}`;
+            const names = (pot.eligiblePlayers ?? []).map((id: number) => usernameById[id] ?? `#${id}`).join(", ");
+            lines.push(`${label}: ${pot.credits} (${names})`);
+        }
+        return lines.join("<br>");
+    })();
 </script>
 <div id="gameInfo" class="parent" class:playing={$u_dex != -1}>
 
@@ -55,7 +75,10 @@
         <!-- svelte-ignore a11y-no-static-element-interactions -->
         <div on:dblclick={check} class:active={$potsActive} id="pots" class="child {$potsActive}">
             <h5>Sabacc: <span id="sabacc_pot">{$game["sabacc_pot"]}</span></h5>
-            <h5>Hand: <span id="hand_pot">{$game["hand_pot"]}</span></h5>
+            <h5
+                on:mouseenter={() => { if (Array.isArray(handPot) && handPot.length > 1) $tooltip = handPotBreakdown; }}
+                on:mouseleave={() => { if (Array.isArray(handPot) && handPot.length > 1) $tooltip = ""; }}
+            >Hand: <span id="hand_pot">{handPotTotal}</span>{#if Array.isArray(handPot) && handPot.length > 1} <span class="sidePotIndicator">({handPot.length})</span>{/if}</h5>
         </div>
     {/if}
 

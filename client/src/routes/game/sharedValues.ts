@@ -7,7 +7,7 @@ export const socket: Writable<Socket|null> = writable(null);
 
 export const game_variant : Writable<string |null> = writable(null);
 export const username     : Writable<string |null> = writable(null);
-export const password     : Writable<string |null> = writable(null);
+export const sessionToken : Writable<string |null> = writable(null);
 export const dark         : Writable<boolean|null> = writable(null);
 export const theme        : Writable<string |null> = writable(null);
 export const cardDesign   : Writable<string |null> = writable(null);
@@ -20,7 +20,7 @@ export const header = writable("");
 export const game: Writable<{[id: string]: any}> = writable({
     "p_act": "",
     "players": [],
-    "hand_pot": 0,
+    "hand_pot": [{ credits: 0, eligiblePlayers: [] }],
     "sabacc_pot": 0,
     "phase": "",
     "shift": 0,
@@ -77,7 +77,7 @@ export function resetGameStores() {
   socket.set(null);
   game_variant.set(null);
   username.set(null);
-  password.set(null);
+  sessionToken.set(null);
   dark.set(null);
   theme.set(null);
   cardDesign.set(null);
@@ -88,7 +88,7 @@ export function resetGameStores() {
   game.set({
     "p_act": "",
     "players": [],
-    "hand_pot": 0,
+    "hand_pot": [{ credits: 0, eligiblePlayers: [] }],
     "sabacc_pot": 0,
     "phase": "",
     "shift": 0,

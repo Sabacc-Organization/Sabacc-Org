@@ -7,7 +7,7 @@
         cardDesign,
         game_variant,
         socket,
-        password,
+        sessionToken,
         game_id,
         user_id,
         tooltip,
@@ -35,7 +35,7 @@
         if ($game_variant === "traditional") {
             let clientInfo = {
                 "username": $username,
-                "password": $password,
+                "token": $sessionToken,
                 "game_id": $game_id,
                 "game_variant": $game_variant,
                 "action": "protect",

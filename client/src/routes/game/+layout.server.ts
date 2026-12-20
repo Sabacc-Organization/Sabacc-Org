@@ -1,9 +1,9 @@
 /** @type {import('./$types').PageServerLoad} */
 
+import { SESSION_COOKIE } from "$lib";
 
 export async function load({ cookies }) {
-
     return {
-        password: cookies.get("password"),
+        sessionToken: cookies.get(SESSION_COOKIE) ?? null,
     }
 }

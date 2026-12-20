@@ -73,17 +73,30 @@
         }
 
         // defines a new socket object for real-time communication with server
-        $socket = io(BACKEND_URL, { reconnection: true });
-
-        $socket.io.on('error', (err: any) => {
+        if (!BACKEND_URL) {
             $connectionStatus = "error";
-            $actionError = "Could not reach the game server.";
-            console.log(err);
+            $actionError = "The game server address is not configured.";
+            return;
+        }
+
+        $socket = io(BACKEND_URL, { reconnection: true, transports: ["websocket", "polling"] });
+
+        $socket.on('connect_error', () => {
+            $connectionStatus = "error";
+            $actionError = "Could not reach the game server. Check that the backend is running, then reload.";
+        });
+
+        $socket.io.on('error', () => {
+            $connectionStatus = "error";
+            $actionError = "Could not reach the game server. Check that the backend is running, then reload.";
         });
 
         // Reconnects reuse this socket, so request a fresh snapshot instead of adding listeners again.
         $socket.on('connect', () => {
             $connectionStatus = "connected";
+            if ($actionError.startsWith("Could not reach the game server")) {
+                $actionError = "";
+            }
             requestGameUpdate();
         });
 
@@ -152,7 +165,15 @@
 {/if}
 
 {#if $connectionStatus !== "connected"}
-    <p class="connection-status">{$connectionStatus === "disconnected" ? "Reconnecting to the game…" : "Connecting to the game…"}</p>
+    <p class="connection-status" role="status">
+        {#if $connectionStatus === "error"}
+            Game server unavailable. Waiting to reconnect…
+        {:else if $connectionStatus === "disconnected"}
+            Reconnecting to the game…
+        {:else}
+            Connecting to the game…
+        {/if}
+    </p>
 {/if}
 
 {#if !$dataToRender}

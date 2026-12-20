@@ -14,3 +14,6 @@ MarkupSafe==2.0.1
 python-socketio==5.11.2
 python-engineio==4.9.0
 colorama==0.4.6
+gevent==26.9.0
+gevent-websocket==0.10.1
+websocket-client==1.9.2

@@ -57,3 +57,46 @@
 .vidOne{
     margin-top: 78px;
 }
+
+.mobile-play {
+    display: none;
+    margin-left: 6px;
+}
+
+@media screen and (max-width: 800px) {
+    .sort-search-filter {
+        width: 100%;
+        max-width: 100%;
+        padding: 16px;
+        box-sizing: border-box;
+        border-radius: 16px;
+    }
+
+    .sort-search-filter input,
+    .sort-search-filter select {
+        width: 100%;
+        max-width: 100%;
+        box-sizing: border-box;
+    }
+
+    .filterContainer label {
+        display: inline;
+        white-space: normal;
+    }
+
+    main table {
+        display: block;
+        width: 100%;
+        overflow-x: auto;
+    }
+
+    main table th,
+    main table td {
+        white-space: nowrap;
+        padding: 6px 8px;
+    }
+
+    .mobile-play {
+        display: inline;
+    }
+}

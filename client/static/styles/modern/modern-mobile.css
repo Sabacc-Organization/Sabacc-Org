@@ -45,137 +45,162 @@
 }
 
 @media screen and (max-width: 800px){
-    .card{
-        width: auto;
-        margin: 0px;
-    }
-
     #tableCont{
-        margin: 10% auto;
-        width: 85%;
+        margin: 12px auto 24px;
+        width: 100%;
         display: flex;
         flex-direction: column;
+        align-items: stretch;
+        gap: 12px;
     }
 
     #table {
         display: none;
     }
 
-    #pAction{
-        position: fixed;
-        top: unset;
-        font-size: 1.5rem;
-        bottom: 18.5%;
-        max-width: 60%;
-        max-height: 6%;
-        translate: 0% 50%;
+    #pAction,
+    #pAction.playing,
+    #gameInfo,
+    #gameInfo.playing,
+    #actBox,
+    .playerStuff,
+    .playerStuff.playing {
+        position: static;
+        top: auto;
+        right: auto;
+        bottom: auto;
+        left: auto;
+        width: 100%;
+        max-width: 100%;
+        height: auto;
+        max-height: none;
+        margin: 0;
+        translate: none;
     }
 
+    #pAction,
     #pAction.playing {
-        right: 30%;
-        bottom: 27%;
-        translate: 50% 50%;
+        font-size: 1.05rem;
+        order: 1;
     }
 
-    #gameInfo{
-        position: fixed;
-        top: unset;
-        bottom: 8%;
-        width: 50%;
-        max-height: 15%;
-        translate: 0% 50%;
-        grid-template-columns: 3fr 3fr 1fr;
-        grid-template-rows: 1fr 3fr;
-    }
-
+    #gameInfo,
     #gameInfo.playing {
-        right: 30%;
-        bottom: 17%;
-        translate: 50% 50%;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        align-items: center;
+        gap: 8px;
+        order: 2;
+    }
+
+    .playerStuff {
+        order: 3;
+    }
+
+    .playerStuff.playing {
+        order: 4;
+        z-index: auto;
+    }
+
+    #actBox {
+        order: 5;
+        padding: 0;
     }
 
     #pots{
         display: flex;
         justify-content: space-around;
         width: 100%;
-        font-size: 0.9rem;
-        grid-area: 1/1/2/4;
+        font-size: 1rem;
+        box-sizing: border-box;
     }
 
     #pots h5{
-        margin-bottom: 0px;
+        margin-bottom: 0;
+        font-size: 1rem;
     }
 
     .alderaan{
-        width: 90%;
-        grid-area: 2/1/3/2;
+        width: 64px;
     }
 
-    #gameInfo > .cardsContainer{
-        grid-area: 2/2/3/3;
+    #gameInfo > .cardsContainer,
+    .playerStuff > .cardsContainer {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 6px;
         width: 100%;
-        height: 100%;
+        position: static;
+        rotate: none;
+        translate: none;
     }
 
-    #gameInfo > .cardsContainer > .cardContainer{
-        width: 100%;
-        height: 100%;
-    }
-
-    #gameInfo > .cardsContainer > .cardContainer > .card{
-        width: clamp(0px, 100%, 100%);
-        max-height: 100%;
+    #gameInfo .card,
+    .playerStuff .card {
+        width: 58px;
+        margin: 0;
     }
 
     .dieContainer{
-        display: grid;
-        grid-template-rows: 1fr 1fr;
-        grid-area: 2/3/3/4;
+        display: flex;
+        justify-content: center;
+        gap: 6px;
     }
 
     .die{
-        width: calc(100% - 9px);
+        width: 28px;
     }
 
-    #actBox{
-        position: fixed;
-        top: unset;
-        bottom: 0;
-        left: 0;
-        right: 0;
-        width: 100%;
-        max-height: none;
-        height: auto;
-        translate: 0;
-        padding: 6px;
-        box-sizing: border-box;
-        z-index: 6;
-    }
-
-    #betDiv{
+    #betDiv,
+    #betDiv.grid{
         width: 100%;
         display: grid;
         grid-template-columns: 1fr 1fr;
         grid-auto-flow: row;
-        gap: 4px;
+        gap: 6px;
+        box-sizing: border-box;
     }
 
     #betDiv button{
         width: 100%;
         white-space: normal;
-        font-size: 0.85rem;
-        min-height: 36px;
-        padding: 4px;
+        font-size: 0.95rem;
+        min-height: 40px;
+        padding: 6px;
     }
 
     #betDiv .discard-note{
         grid-column: 1 / -1;
-        font-size: 0.8rem;
+        font-size: 0.85rem;
         margin: 0;
     }
 
-    .playerStuff.playing{
-        bottom: 24%;
+    #betCredits, #betBtn, #raiseCredits, #raiseBtn{
+        width: 100%;
+        font-size: 1rem;
+        margin-bottom: 0;
+    }
+
+    .chip, .imperial-credits-logo{
+        width: 20px;
+    }
+
+    .playerStuff h5,
+    .playerStuff.playing h5{
+        font-size: 1rem;
+        overflow-wrap: anywhere;
+    }
+
+    .playerStuff.playing > .playerBox{
+        height: auto;
+    }
+
+    .mobileActSpacer,
+    .mobileActBox,
+    .mobileActBox.playing {
+        display: none;
     }
 
     .game-settings-display-table{
@@ -186,102 +211,5 @@
     .game-settings-display-table th{
         overflow-wrap: anywhere;
         padding: 4px 8px;
-    }
-
-    #betCredits, #betBtn, #raiseCredits{
-        width: 100%;
-        font-size: 1rem;
-        margin-bottom: 0px;
-    }
-
-    .chip, .imperial-credits-logo{
-        width: 20px;
-    }
-
-    .playerStuff{
-        position: static;
-        translate: 0% 0%;
-        width: max(50%, 200px);
-        margin: 20px 0px;
-    }
-
-    .playerStuff.playing h5{
-        font-size: 0.8rem;
-    }
-
-    .playerStuff h5{
-        font-size: 1.2rem;
-        overflow-wrap: anywhere;
-    }
-
-    .playerStuff > .cardsContainer{
-        width: 100%;
-        position: static;
-        rotate: 0deg;
-        translate: 0% 0%;
-        order: -1;
-        grid-template-columns: repeat(auto-fit, minmax(30%, 1fr));
-        grid-auto-flow: row;
-    }
-
-    .playerStuff.playing{
-        position: fixed;
-        z-index: 4;
-        top: unset;
-        bottom: 36%;
-        left: 20%;
-        width: 35%;
-        height: 26%;
-        margin: 0px;
-        translate: -50% 50%;
-    }
-
-    .playerStuff.playing > .playerBox{
-        height: 100%;
-        display: flex;
-        flex-direction: column;
-        justify-content: space-between;
-    }
-
-    .mobileActSpacer{
-        display: block;
-        width: 3vw;
-        height: 42vh;
-    }
-
-    .mobileActBox{
-        background-color: #323232;
-        display: block;
-        position: fixed;
-        width: 100%;
-        height: 21.5%;
-        bottom: 0%;
-        left: 0%;
-        z-index: 3;
-    }
-
-    .mobileActBox.playing {
-        height: 30%;
-    }
-}
-
-@supports (-webkit-touch-callout: none){
-    #pAction.playing {
-        bottom: 33%;
-    }
-    #gameInfo.playing {
-        bottom: 19.5%;
-    }
-    .playerStuff.playing{
-        bottom: 40%;
-    }
-    .mobileActSpacer{
-        height: 37vh;
-    }
-    .mobileActBox{
-        height: 22%;
-    }
-    .mobileActBox.playing {
-        height: 37%;
     }
 }

@@ -53,8 +53,7 @@ export const actions = {
             }
             return {error: res["message"]};
         } catch (e) {
-            console.log(e);
-            return;
+            return {error: "Could not reach the game server. Try again in a moment."};
         }
 	}
 };

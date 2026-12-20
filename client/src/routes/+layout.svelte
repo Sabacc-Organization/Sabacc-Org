@@ -52,7 +52,7 @@
         <script src="https://kit.fontawesome.com/75b19c7a56.js" crossorigin="anonymous"></script>
 
         <!-- Favicon -->
-        <link href="favicon.png" rel="icon">
+        <link href="/favicon.png" rel="icon">
 
         <!-- General CSS -->
         <link href="/styles/main/styles.css" rel="stylesheet">
@@ -82,6 +82,7 @@
                     </ul>
                     <ul class="navbar-nav ml-auto mt-2">
                         <li class="nav-item"><a class="nav-link" class:active={$page.url.pathname==="/how-to-play"} href="/how-to-play">How to Play</a></li>
+                        <li class="nav-item"><a class="nav-link" class:active={$page.url.pathname==="/demo"} href="/demo">Demo</a></li>
                         <li class="nav-item"><a class="nav-link" href="https://discord.com/invite/AaYrNZjBus" target="_blank">Join the Discord</a></li>
                         <li class="nav-item"><a class="nav-link" class:active={$page.url.pathname==="/settings"} href="/settings">Settings</a></li>
                         <li class="nav-item"><a class="nav-link" class:active={$page.url.pathname==="/logout"} href="/logout">Log Out</a></li>
@@ -89,6 +90,7 @@
                 {:else}
                     <ul class="navbar-nav ml-auto mt-2">
                         <li class="nav-item"><a class="nav-link" class:active={$page.url.pathname==="/how-to-play"} href="/how-to-play">How to Play</a></li>
+                        <li class="nav-item"><a class="nav-link" class:active={$page.url.pathname==="/demo"} href="/demo">Demo</a></li>
                         <li class="nav-item"><a class="nav-link" href="https://discord.com/invite/AaYrNZjBus" target="_blank">Join the Discord</a></li>
                         <li class="nav-item"><a class="nav-link" class:active={$page.url.pathname==="/register"} href="/register">Register</a></li>
                         <li class="nav-item"><a class="nav-link" class:active={$page.url.pathname==="/login"} href="/login">Log In</a></li>

@@ -226,10 +226,10 @@ class CorellianSpikeGame(Game):
             return "Uneqal amount of ids and usernames"
 
         if len(playerIds) > 8:
-            "Too many players. Max of 8 players."
+            return "Too many players. Max of 8 players."
 
         if len(playerIds) <= 1:
-            "You cannot play by yourself"
+            return "You cannot play by yourself"
 
         players = []
         for i in range(len(playerIds)):

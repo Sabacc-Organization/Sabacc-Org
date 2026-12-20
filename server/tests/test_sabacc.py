@@ -313,6 +313,45 @@ class ApiTests(unittest.TestCase):
             for player in game["players"]:
                 self.assertNotIn("hand", player)
 
+    def test_host_rejects_invalid_settings_and_short_username(self):
+        short = self.client.post("/register", json={
+            "username": "ab",
+            "password": "secret",
+            "confirmPassword": "secret",
+        })
+        self.assertEqual(short.status_code, 400)
+
+        token_response = self.client.post("/register", json={
+            "username": "settings_host",
+            "password": "secret",
+            "confirmPassword": "secret",
+        })
+        if token_response.status_code == 409:
+            token_response = self.client.post("/login", json={"username": "settings_host", "password": "secret"})
+        token = token_response.get_json()["token"]
+        guest = self.client.post("/register", json={
+            "username": "settings_guest",
+            "password": "secret",
+            "confirmPassword": "secret",
+        })
+        self.assertIn(guest.status_code, (200, 409))
+
+        bad = self.client.post("/host", json={
+            "token": token,
+            "players": ["settings_guest"],
+            "game_variant": "traditional",
+            "settings": {**TRAD_SETTINGS, "StartingCredits": -5},
+        })
+        self.assertEqual(bad.status_code, 400)
+
+        alone = self.client.post("/host", json={
+            "token": token,
+            "players": [],
+            "game_variant": "traditional",
+            "settings": TRAD_SETTINGS,
+        })
+        self.assertEqual(alone.status_code, 400)
+
 
 class SpectatorPrivacyTests(unittest.TestCase):
     def test_spectator_sees_no_hidden_hands_or_deck(self):

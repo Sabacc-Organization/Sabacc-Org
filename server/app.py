@@ -84,7 +84,7 @@ for co in link, linkTwo:
         "/cont"
     ]:
         allowedCORS.append(co+rl)
-socketio = SocketIO(app, cors_allowed_origins="*")
+socketio = SocketIO(app, cors_allowed_origins="*", async_mode=os.environ.get("SABACC_ASYNC_MODE") or None)
 CORS(app, origins="*")
 
 if config["VERBOSE_LOGGING"] is False:
@@ -250,6 +250,12 @@ usingPsql = TARGET_DB_VERSION < 0
 updateDbToVersion(getConn(), TARGET_DB_VERSION)
 
 """ REST APIs """
+
+@app.route("/health", methods=["GET"])
+@cross_origin()
+def health():
+    """Lightweight check used by the demo page."""
+    return jsonify({"ok": True, "database": "sqlite"}), 200
 
 @app.route("/login", methods=["POST"])
 @cross_origin()
@@ -1147,11 +1153,15 @@ def register():
 
     # Ensure username was submitted
     username = request.json.get("username")
-    if not username:
+    if not username or not str(username).strip():
         return jsonify({"message": "Must provide username"}), 400
+    username = str(username).strip()
 
     if " " in username:
         return jsonify({"message": "Please do not put spaces in your username"}), 400
+
+    if len(username) < 3 or len(username) > 24:
+        return jsonify({"message": "Username must be between 3 and 24 characters"}), 400
 
     # Check that username has not already been taken
     if db.execute("SELECT * FROM users WHERE username = ?", [username]).fetchall() != []:
@@ -1161,6 +1171,8 @@ def register():
     password = request.json.get("password")
     if not password:
         return jsonify({"message": "Must provide password"}), 400
+    if len(str(password)) < 4 or len(str(password)) > 72:
+        return jsonify({"message": "Password must be between 4 and 72 characters"}), 400
 
     # Ensure confirmation password is valid
     confirmation = request.json.get("confirmPassword")
@@ -1230,6 +1242,64 @@ def getGameClientInfo(clientInfo):
     # Identify the viewer from the authenticated session, never from a client-supplied username.
     emit('clientUpdate', game.getClientData(user_id, username=username))
 
+def validateHostSettings(game_variant, settings):
+    """Reject host settings that are missing, non-integer, or outside safe ranges."""
+    if not isinstance(settings, dict):
+        return "Invalid settings"
+
+    def whole_number(name, minimum, maximum):
+        if name not in settings:
+            return None
+        value = settings[name]
+        if isinstance(value, bool) or not isinstance(value, int):
+            return f"{name} must be a whole number"
+        if value < minimum or value > maximum:
+            return f"{name} must be between {minimum} and {maximum}"
+        return None
+
+    if game_variant == "kessel":
+        if "startingChips" not in settings:
+            return "startingChips is required"
+        error = whole_number("startingChips", 1, 1000)
+        if error:
+            return error
+        if "playersChooseShiftTokens" in settings and not isinstance(settings["playersChooseShiftTokens"], bool):
+            return "playersChooseShiftTokens must be true or false"
+        return None
+
+    if "StartingCredits" not in settings or "HandPotAnte" not in settings or "SabaccPotAnte" not in settings:
+        return "Starting credits and antes are required"
+
+    for name, minimum, maximum in (
+        ("StartingCredits", 1, 1000000),
+        ("HandPotAnte", 0, 1000000),
+        ("SabaccPotAnte", 0, 1000000),
+        ("SmallBlind", 0, 1000000),
+        ("BigBlind", 0, 1000000),
+    ):
+        error = whole_number(name, minimum, maximum)
+        if error:
+            return error
+
+    starting = settings.get("StartingCredits")
+    if isinstance(starting, int):
+        ante = (settings.get("HandPotAnte") or 0) + (settings.get("SabaccPotAnte") or 0)
+        if ante > starting:
+            return "Antes cannot be larger than starting credits"
+        if isinstance(settings.get("BigBlind"), int) and settings["BigBlind"] > starting:
+            return "Big blind cannot be larger than starting credits"
+
+    if game_variant == "corellian_spike":
+        for name in ("DeckDrawCost", "DiscardDrawCost", "DeckTradeCost", "DiscardTradeCost"):
+            error = whole_number(name, 0, 1000000)
+            if error:
+                return error
+        costs = settings.get("DiscardCosts")
+        if costs is not None:
+            if not isinstance(costs, list) or not costs or any(isinstance(cost, bool) or not isinstance(cost, int) or cost < 0 for cost in costs):
+                return "DiscardCosts must be a list of zero or positive whole numbers"
+    return None
+
 @app.route("/host", methods=["POST"])
 @cross_origin()
 def host():
@@ -1250,9 +1320,17 @@ def host():
     user_id = getDictsForDB(db)[0]["id"]
 
     # Get list of players in the game
-    formPlayers = request.json.get("players")
+    formPlayers = request.json.get("players") or []
+    if not isinstance(formPlayers, list):
+        return jsonify({"message": "Players must be a list"}), 400
 
     game_variant = request.json.get("game_variant")
+    if game_variant not in ("traditional", "corellian_spike", "kessel"):
+        return jsonify({"message": "Invalid game variant"}), 400
+    settings = request.json.get("settings") or {}
+    settings_error = validateHostSettings(game_variant, settings)
+    if settings_error:
+        return jsonify({"message": settings_error}), 400
 
     # Make list of players
     playerIds = [user_id]
@@ -1281,11 +1359,11 @@ def host():
 
     # Create new game
     if game_variant == "traditional":
-        game = TraditionalGame.newGame(playerIds=playerIds, playerUsernames=playerUsernames, db=db, settings=request.json.get("settings"))
+        game = TraditionalGame.newGame(playerIds=playerIds, playerUsernames=playerUsernames, db=db, settings=settings)
     elif game_variant == "corellian_spike":
-        game = CorellianSpikeGame.newGame(playerIds=playerIds, playerUsernames=playerUsernames, db=db, settings=request.json.get("settings"))
+        game = CorellianSpikeGame.newGame(playerIds=playerIds, playerUsernames=playerUsernames, db=db, settings=settings)
     elif game_variant == "kessel":
-        game = KesselGame.newGame(playerIds=playerIds, playerUsernames=playerUsernames, db=db, settings=request.json.get("settings"))
+        game = KesselGame.newGame(playerIds=playerIds, playerUsernames=playerUsernames, db=db, settings=settings)
 
     if not game:
         return jsonify({"message": "Invalid game variant"}), 400

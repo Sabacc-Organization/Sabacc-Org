@@ -66,7 +66,7 @@ export function updateClientGame(serverInfo: any) {
     updateGame(serverInfo)
 
     if (get(game)["player_turn"] === get(user_id)) {
-        get(turnSound)!.play();
+        get(turnSound)?.play()?.catch(() => {});
     }
     dataToRender.set(true);
 }

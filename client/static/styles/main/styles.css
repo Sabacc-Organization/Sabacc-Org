@@ -187,3 +187,57 @@ input[type=number].playback-input {
 .tooltip-box p{
     margin-bottom: 3px;
 }
+
+@media screen and (max-width: 800px) {
+    main.container-fluid {
+        padding-left: 12px !important;
+        padding-right: 12px !important;
+    }
+
+    main .form-control,
+    main .form-control-sm,
+    .game-settings-table input,
+    .game-settings-table select {
+        width: min(100%, 320px);
+        max-width: 100%;
+        box-sizing: border-box;
+    }
+
+    .game-settings-table,
+    .game-settings-display-table {
+        width: 100%;
+        max-width: 100%;
+        box-sizing: border-box;
+    }
+
+    .game-settings-table td,
+    .game-settings-table th {
+        display: block;
+        width: 100%;
+        text-align: left;
+    }
+
+    #cs-hand-ranking-img {
+        max-width: 100%;
+        height: auto;
+    }
+
+    .stats-container,
+    .stats-section,
+    .player-container {
+        padding-left: 0;
+        padding-right: 0;
+        max-width: 100%;
+    }
+
+    .stats-section table,
+    .player-container table {
+        display: block;
+        overflow-x: auto;
+        max-width: 100%;
+    }
+
+    iframe {
+        max-width: 100%;
+    }
+}

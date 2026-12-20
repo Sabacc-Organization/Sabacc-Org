@@ -24,9 +24,6 @@
         const chartModule = await import('chart.js/auto');
         Chart = chartModule.default;
         
-        console.log('Stats data:', stats);
-        console.log('Time series data:', stats?.timeSeriesData);
-        
         // Create initial chart
         if (stats && stats.timeSeriesData && chartCanvas) {
             createChart();
@@ -59,8 +56,6 @@
         }
         
         const currentData = stats.timeSeriesData[selectedTimeRange];
-        console.log('Creating chart with data for', selectedTimeRange, ':', currentData);
-        
         if (chart) {
             chart.destroy();
         }
@@ -143,7 +138,6 @@
                     }
                 }
             });
-            console.log('Chart created successfully for', selectedTimeRange);
         } catch (error) {
             console.error('Error creating chart:', error);
         }

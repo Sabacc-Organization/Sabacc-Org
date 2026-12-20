@@ -52,7 +52,7 @@
         } else if (sortType === "numOfPlayers"){
             answer = valueA["players"].length - valueB["players"].length;
         } else if (sortType === "playerTurn"){
-            answer = valueA["player_turn"].localeCompare(valueB["player_turn"]);
+            answer = String(valueA["player_turn"] ?? "").localeCompare(String(valueB["player_turn"] ?? ""));
         } else if (sortType === "created"){
             let crA = new Date(valueA["created_at"]);
             let crB = new Date(valueB["created_at"]);
@@ -222,6 +222,7 @@
                 <tr>
                     <td>
                         {game["id"]}
+                        <a class="mobile-play" href="/game/traditional/{game['id']}">Play</a>
                     </td>
                     <td>
                         {#each game["players"] as player, j}
@@ -269,6 +270,7 @@
                 <tr>
                     <td>
                         {game["id"]}
+                        <a class="mobile-play" href="/game/corellian-spike/{game['id']}">Play</a>
                     </td>
                     <td>
                         {#each game["players"] as player, j}
@@ -312,6 +314,7 @@
                 <tr>
                     <td>
                         {game["id"]}
+                        <a class="mobile-play" href="/game/kessel/{game['id']}">Play</a>
                     </td>
                     <td>
                         {#each game["players"] as player, j}

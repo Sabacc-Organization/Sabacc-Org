@@ -2,9 +2,9 @@
 
 import argparse
 import os
+import subprocess
 import sys
 import tempfile
-import threading
 import time
 from pathlib import Path
 
@@ -79,25 +79,26 @@ def start_server(db_path, port):
     os.chdir(SERVER_DIR)
     if str(SERVER_DIR) not in sys.path:
         sys.path.insert(0, str(SERVER_DIR))
-    import app as sabacc_app
-    thread = threading.Thread(
-        target=lambda: sabacc_app.socketio.run(
-            sabacc_app.app,
-            host="127.0.0.1",
-            port=port,
-            allow_unsafe_werkzeug=True,
-            use_reloader=False,
-        ),
-        daemon=True,
+    # Start the server in a child process so gevent's monkey patch stays out of
+    # the walkthrough client. Werkzeug cannot upgrade Socket.IO to WebSocket.
+    env = os.environ.copy()
+    env["SABACC_DATABASE"] = db_path
+    env["SABACC_PORT"] = str(port)
+    process = subprocess.Popen(
+        [sys.executable, str(SERVER_DIR / "run_local.py")],
+        cwd=SERVER_DIR,
+        env=env,
     )
-    thread.start()
     import requests
     for _ in range(40):
+        if process.poll() is not None:
+            raise RuntimeError("Demo server exited before it started")
         try:
-            requests.get(f"http://127.0.0.1:{port}/", timeout=0.5)
-            return sabacc_app
+            requests.get(f"http://127.0.0.1:{port}/health", timeout=0.5)
+            return process
         except requests.RequestException:
             time.sleep(0.15)
+    process.terminate()
     raise RuntimeError("Demo server did not start")
 
 
@@ -168,6 +169,7 @@ def db_path_from_env():
 def seed_browser_scenarios(db_path, tokens, report):
     """Insert clickable Traditional tables for sit-out, side pots, and a bomb-out hand."""
     import sqlite3
+    import helpers  # noqa: F401  binds TraditionalDeck inside helpers.nextRound
     from traditional.traditionalHelpers import TraditionalGame, TraditionalPlayer, TraditionalHand, TraditionalCard, TraditionalDeck
 
     conn = sqlite3.connect(db_path)
@@ -348,7 +350,8 @@ def run_walkthrough(base, tokens, report, frontend):
     report.check("hosted a fresh kessel table after the quit check", True, live_kessel_url)
 
     # Traditional ante sit-out and side-pot rules are exercised in-process against the same isolated database module.
-    from traditional.traditionalHelpers import TraditionalGame, TraditionalPlayer, TraditionalHand
+    import helpers  # noqa: F401
+    from traditional.traditionalHelpers import TraditionalGame, TraditionalPlayer, TraditionalHand, TraditionalDeck
     from helpers import HandPot
     players = [
         TraditionalPlayer(1, "rich", credits=100, hand=TraditionalHand()),
@@ -404,7 +407,7 @@ def main():
     base = f"http://127.0.0.1:{port}"
     print(f"Demo database: {db_path}")
     print(f"Demo backend: {base}")
-    start_server(db_path, port)
+    server_process = start_server(db_path, port)
 
     report = Report()
     tokens = register_users(base, report)
@@ -422,6 +425,7 @@ def main():
                 time.sleep(1)
         except KeyboardInterrupt:
             print("Demo server stopped.")
+    server_process.terminate()
     sys.exit(0 if ok else 1)
 
 

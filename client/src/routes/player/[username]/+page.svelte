@@ -33,8 +33,6 @@
         const chartModule = await import('chart.js/auto');
         Chart = chartModule.default;
         
-        console.log('Player data:', playerData);
-        
         // Create chart after ensuring everything is loaded
         if (playerData && playerData.gameHistory && chartCanvas) {
             createChart();
@@ -67,7 +65,6 @@
         }
         
         const currentData = playerData.gameHistory[selectedTimeRange];
-        console.log('Creating chart with data for', selectedTimeRange, ':', currentData);
         
         if (chart) {
             chart.destroy();
@@ -151,7 +148,6 @@
                     }
                 }
             });
-            console.log('Chart created successfully for', selectedTimeRange);
         } catch (error) {
             console.error('Error creating chart:', error);
         }

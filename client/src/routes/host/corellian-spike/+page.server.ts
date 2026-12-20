@@ -62,7 +62,7 @@ export const actions = {
         }
 
         if (handRanking !== "Wayne") {
-            return;
+            return {error: "Choose a valid hand ranking"};
         }
 
 

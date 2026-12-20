@@ -32,7 +32,7 @@ export const actions = {
 
         const loginResult = await loginWithPassword(username, password, BACKEND_URL);
         if (!loginResult) {
-            return {error: "Login data is invalid"}
+            return {error: "Could not log in. Check the username and password, and that the game server is running."}
         }
 
         setSessionCookie(cookies, loginResult.token);

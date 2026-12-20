@@ -398,7 +398,8 @@ class Game:
                         followGameDict[key] = value
                     if followGameDict["completed"] is True:
                         gameDict["move_history"][i]["players"] = followGameDict["players"]
-                        gameDict["move_history"][i]["deck"] = followGameDict["deck"]
+                        if player is not None:
+                            gameDict["move_history"][i]["deck"] = followGameDict["deck"]
                         break
 
                     if "players" in gameDict["move_history"][i]:
@@ -418,6 +419,10 @@ class Game:
         users = [i.username for i in self.getActivePlayers()]
 
         if player is None:
+            gameDict.pop("deck", None)
+            if gameDict.get("move_history"):
+                for move in gameDict["move_history"]:
+                    move.pop("deck", None)
             return {"message": "Spectating", "gata": gameDict, "users": users, "user_id": -1, "username": ""}
 
         return {"message": "Good luck!", "gata": gameDict, "users": users, "user_id": int(player.id), "username": player.username}

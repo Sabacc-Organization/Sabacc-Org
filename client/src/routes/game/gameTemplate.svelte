@@ -17,7 +17,9 @@
         dark,
         cardDesign,
         resetGameStores,
-        tooltip
+        tooltip,
+        actionError,
+        connectionStatus
     } from './sharedValues'
     import {
         requestGameUpdate,
@@ -32,6 +34,7 @@
     import PlayerStuff from "./playerStuff.svelte";
     import ActionBox from "./actionBox.svelte";
     import GamePlayback from "./gamePlayback.svelte";
+    import { sidePotSummary } from "./gameDisplay";
 
     // Data passed from +page.svelte
     export let _game_variant: string;
@@ -58,6 +61,10 @@
 
     let xMousePos = 0
     let yMousePos = 0
+    $: sittingOutNames = (($game["players"] ?? []) as {lastAction?: string, username: string}[])
+        .filter((player) => player.lastAction === "sits out")
+        .map((player) => player.username)
+        .join(", ");
 
     onMount(() => {
         onmousemove = (event) => {
@@ -66,14 +73,31 @@
         }
 
         // defines a new socket object for real-time communication with server
-        $socket = io(BACKEND_URL);
+        $socket = io(BACKEND_URL, { reconnection: true });
 
-        $socket.io.on('error', (err: any) => {console.log(err)});
+        $socket.io.on('error', (err: any) => {
+            $connectionStatus = "error";
+            $actionError = "Could not reach the game server.";
+            console.log(err);
+        });
 
-        // when there is a connection established with the server, it will explicitly ask the server for a game update. 
-        // this is the only time it will explicitly ask for a game update.
+        // Reconnects reuse this socket, so request a fresh snapshot instead of adding listeners again.
         $socket.on('connect', () => {
+            $connectionStatus = "connected";
             requestGameUpdate();
+        });
+
+        $socket.on('disconnect', () => {
+            $connectionStatus = "disconnected";
+        });
+
+        $socket.on('actionError', (payload: {message?: string}) => {
+            $actionError = payload?.message || "That action could not be completed.";
+            window.setTimeout(() => {
+                if ($actionError === (payload?.message || "That action could not be completed.")) {
+                    $actionError = "";
+                }
+            }, 6000);
         });
 
         // when the server responds to a game update request or receives new information, it will pass that info on to updateClientGame as serverInfo
@@ -94,8 +118,8 @@
 
     onDestroy(() => {
         if ($socket) {
+            $socket.removeAllListeners();
             $socket.disconnect();
-            console.log('Chewie removed your connection from its socket');
             resetGameStores();
         }
     });
@@ -120,9 +144,31 @@
     <br>
 {/if}
 
-{#if $dataToRender}
+{#if $actionError}
+    <div class="action-error-banner" role="alert">
+        <span>{$actionError}</span>
+        <button type="button" on:click={() => {$actionError = ""}}>Dismiss</button>
+    </div>
+{/if}
+
+{#if $connectionStatus !== "connected"}
+    <p class="connection-status">{$connectionStatus === "disconnected" ? "Reconnecting to the game…" : "Connecting to the game…"}</p>
+{/if}
+
+{#if !$dataToRender}
+    <p>Loading game…</p>
+{:else}
     <h1 class="header">{$header}</h1>
     <h2 class="header">round {$game["cycle_count"] + 1} during {camelToSpaced($game["phase"])} phase</h2>
+    {#if $game_variant === "corellian_spike" || $game_variant === "traditional"}
+        <p class="round-clarity">Antes this round: {$game["settings"]?.["HandPotAnte"] ?? 5} to the hand pot and {$game["settings"]?.["SabaccPotAnte"] ?? 10} to the Sabacc pot per active player.</p>
+    {/if}
+    {#if Array.isArray($game["hand_pot"]) && $game["hand_pot"].length > 1}
+        <p class="round-clarity">{sidePotSummary($game["hand_pot"], $game["players"] ?? [])}</p>
+    {/if}
+    {#if sittingOutNames}
+        <p class="round-clarity">Sitting out: {sittingOutNames}</p>
+    {/if}
     
     <div id="tableCont">
         <div id="table"></div>
@@ -180,3 +226,27 @@
         <p>{@html $tooltip}</p>
     </div>
 {/if}
+
+<style>
+    .action-error-banner {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        align-items: center;
+        margin: 12px auto;
+        max-width: 720px;
+        padding: 10px 14px;
+        border-radius: 6px;
+        background: #7a1f1f;
+        color: white;
+    }
+    .connection-status {
+        text-align: center;
+    }
+    .round-clarity {
+        text-align: center;
+        margin: 4px auto;
+        max-width: 720px;
+        padding: 0 12px;
+    }
+</style>

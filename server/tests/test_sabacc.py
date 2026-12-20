@@ -314,5 +314,114 @@ class ApiTests(unittest.TestCase):
                 self.assertNotIn("hand", player)
 
 
+class SpectatorPrivacyTests(unittest.TestCase):
+    def test_spectator_sees_no_hidden_hands_or_deck(self):
+        game = make_traditional([("a", 100), ("b", 100)])
+        data = game.getClientData(user_id=-1, username="")
+        self.assertEqual(data["message"], "Spectating")
+        self.assertNotIn("deck", data["gata"])
+        for player in data["gata"]["players"]:
+            for card in player["hand"]:
+                self.assertEqual(card["suit"], "hidden")
+                self.assertEqual(card["val"], 0)
+
+    def test_player_sees_only_their_own_hand(self):
+        game = make_traditional([("a", 100), ("b", 100)])
+        player = game.players[0]
+        data = game.getClientData(user_id=player.id, username=player.username)
+        own = next(p for p in data["gata"]["players"] if p["id"] == player.id)
+        other = next(p for p in data["gata"]["players"] if p["id"] != player.id)
+        self.assertNotEqual(own["hand"][0]["suit"], "hidden")
+        self.assertEqual(other["hand"][0]["suit"], "hidden")
+        self.assertNotIn("deck", data["gata"])
+
+    def test_kessel_spectator_sees_no_cards_or_decks(self):
+        game = KesselGame.newGame([1, 2], ["a", "b"], settings={"startingChips": 8, "playersChooseShiftTokens": False})
+        data = game.getClientData(user_id=-1, username="")
+        self.assertNotIn("positiveDeck", data["gata"])
+        self.assertNotIn("negativeDeck", data["gata"])
+        for player in data["gata"]["players"]:
+            self.assertEqual(player["positiveCard"]["suit"], "hidden")
+            self.assertEqual(player["negativeCard"]["suit"], "hidden")
+
+
+class SocketTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        os.chdir(SERVER_DIR)
+        import app as sabacc_app
+        cls.sabacc_app = sabacc_app
+        cls.http = sabacc_app.app.test_client()
+
+    def _register(self, username):
+        response = self.http.post("/register", json={
+            "username": username,
+            "password": "secret",
+            "confirmPassword": "secret",
+        })
+        if response.status_code == 409:
+            response = self.http.post("/login", json={"username": username, "password": "secret"})
+        self.assertEqual(response.status_code, 200)
+        return response.get_json()["token"]
+
+    def test_spectator_forged_username_and_action_errors(self):
+        host_token = self._register("sock_host")
+        other_token = self._register("sock_guest")
+        host = self.http.post("/host", json={
+            "token": host_token,
+            "players": ["sock_guest"],
+            "game_variant": "corellian_spike",
+            "settings": CS_SETTINGS,
+        })
+        self.assertEqual(host.status_code, 200)
+        game_id = host.get_json()["redirect"].rsplit("/", 1)[-1]
+
+        spectator = self.sabacc_app.socketio.test_client(self.sabacc_app.app)
+        spectator.emit("getGame", {
+            "username": "sock_host",
+            "game_id": game_id,
+            "game_variant": "corellian_spike",
+        })
+        updates = [event for event in spectator.get_received() if event["name"] == "clientUpdate"]
+        self.assertTrue(updates)
+        payload = updates[-1]["args"][0]
+        self.assertEqual(payload["message"], "Spectating")
+        self.assertNotIn("deck", payload["gata"])
+        for player in payload["gata"]["players"]:
+            for card in player["hand"]:
+                self.assertEqual(card["suit"], "hidden")
+
+        player = self.sabacc_app.socketio.test_client(self.sabacc_app.app)
+        player.emit("getGame", {
+            "token": host_token,
+            "username": "sock_host",
+            "game_id": game_id,
+            "game_variant": "corellian_spike",
+        })
+        player.get_received()
+        player.emit("gameAction", {
+            "token": host_token,
+            "username": "sock_host",
+            "game_id": game_id,
+            "game_variant": "corellian_spike",
+            "action": "discard",
+            "trade": {},
+        })
+        errors = [event for event in player.get_received() if event["name"] == "actionError"]
+        self.assertTrue(errors)
+        self.assertIn("two cards", errors[-1]["args"][0]["message"])
+
+        # A second getGame after the same client reconnects returns a fresh snapshot.
+        player.emit("getGame", {
+            "token": host_token,
+            "username": "sock_host",
+            "game_id": game_id,
+            "game_variant": "corellian_spike",
+        })
+        again = [event for event in player.get_received() if event["name"] == "clientUpdate"]
+        self.assertTrue(again)
+        self.assertEqual(again[-1]["args"][0]["username"], "sock_host")
+
+
 if __name__ == "__main__":
     unittest.main()

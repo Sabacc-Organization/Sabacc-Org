@@ -20,7 +20,7 @@
     }
 </script>
 
-<h5>Game Playback | Move {$currentMove + 1 || 0} of {$movesDone}</h5>
+<h5>Game Playback | Move {($currentMove ?? -1) + 1} of {$movesDone}</h5>
 <h5>
     {#if $currentMove === -1}
         {new Date($game["created_at"]).toUTCString()}
@@ -32,7 +32,7 @@
     <!-- Left arrow button -->
     <button on:click={playback_back} class="playback-button back-playback-arrow"></button>
     <!-- Number enter -->
-    <input bind:value={$playbackInput} placeholder=". . ." class="playback-input" type="number" min="0" max={$movesDone} on:input={() => playback($playbackInput - 1)}/>
+    <input bind:value={$playbackInput} placeholder=". . ." class="playback-input" type="number" min="0" max={$movesDone} on:input={() => playback(($playbackInput ?? 1) - 1)}/>
     <!-- Right arrow button -->
     <button on:click={playback_forward} class="playback-button forward-playback-arrow"></button>
 </div>

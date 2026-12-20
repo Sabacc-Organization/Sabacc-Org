@@ -71,7 +71,7 @@
                     <ul class="navbar-nav mr-auto mt-2">
                         <li class="nav-item">
                             <div class="dropdown">
-                                <a class="nav-link dropdown-toggle" data-toggle="dropdown" href="#">Host a Game</a>
+                                <a class="nav-link dropdown-toggle" data-toggle="dropdown" href="/host/traditional">Host a Game</a>
                                 <div class="dropdown-menu">
                                   <a class="dropdown-item" href="/host/traditional">Traditional Sabacc</a>
                                   <a class="dropdown-item" href="/host/corellian-spike">Corellian Spike Sabacc</a>

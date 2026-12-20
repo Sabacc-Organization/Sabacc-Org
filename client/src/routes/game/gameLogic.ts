@@ -353,7 +353,8 @@ export function shift() {
 }
 
 export function shiftTokenUse(shiftToken: string) {
-    if (["draw", "discard"].includes(get(game)["phase"]) && get(game)["player_turn"] === get(user_id) && get(thisPlayer)["shiftTokens"].includes(shiftToken)) {
+    const currentPlayer = get(thisPlayer) as {[id: string]: any} | null;
+    if (["draw", "discard"].includes(get(game)["phase"]) && get(game)["player_turn"] === get(user_id) && currentPlayer?.["shiftTokens"]?.includes(shiftToken)) {
 
         let clientInfo = {
             "username": get(username),

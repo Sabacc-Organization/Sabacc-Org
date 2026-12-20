@@ -24,6 +24,11 @@
         playerSelect
     } from "./gameLogic";
 
+    function hasImmunity(tokens: unknown, playerId: number) {
+        if (!Array.isArray(tokens)) return false;
+        return tokens.some((token) => Array.isArray(token) && `${token[0]}${token[1]}` === `immunity${playerId}`);
+    }
+
     export let p;
     export let i;
     export let renderCard;
@@ -191,7 +196,7 @@ class:playing={p['username'] === $username}>
         <div id="{p['username']}Box" class="backBlue {$game["player_turn"] == p['id']? "turnGlow" : "noTurnGlow"} playerBox">
             <h5>{p['username']}
                 {#if $game_variant === "kessel"}
-                    {#if $game["activeShiftTokens"].map(x => x[0] + x[1]).includes("immunity" + p["id"].toString())}
+                    {#if hasImmunity($game["activeShiftTokens"], p["id"])}
                         <div class="shield-logo"></div>
                     {/if}
                 {/if}
@@ -249,7 +254,7 @@ class:playing={p['username'] === $username}>
         playerBox">
             <h5>{p['username']}
                 {#if $game_variant === "kessel"}
-                    {#if $game["activeShiftTokens"].map(x => x[0] + x[1]).includes("immunity" + p["id"].toString())}
+                    {#if hasImmunity($game["activeShiftTokens"], p["id"])}
                         <div class="shield-logo"></div>
                     {/if}
                 {/if}

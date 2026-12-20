@@ -25,6 +25,7 @@
         SHIFT_TOKEN_DESCRIPTIONS,
         tooltip
     } from "./sharedValues";
+    import { discardState } from "./gameDisplay";
 
     import {
         bet,
@@ -49,10 +50,9 @@
     $: handSize = ($u_dex >= 0 && $game["players"]?.[$u_dex]?.["hand"]) ? $game["players"][$u_dex]["hand"].length : 0;
     $: discardCosts = $game["settings"]?.["DiscardCosts"] ?? [15, 20, 25];
     $: discardCost = discardCosts[Math.min($game["cycle_count"] ?? 0, discardCosts.length - 1)];
-    $: canDiscard = handSize > 2 && playerCredits >= discardCost;
-    $: discardReason = handSize <= 2
-        ? "You cannot discard with only two cards. Draw or trade first if you want a larger hand."
-        : (playerCredits < discardCost ? `Discard costs ${discardCost} credits, and you only have ${playerCredits}.` : `Discard one card. Costs ${discardCost} credits.`);
+    $: discardInfo = discardState(handSize, playerCredits, discardCost);
+    $: canDiscard = discardInfo.enabled;
+    $: discardReason = discardInfo.reason;
 
     export let renderCard
 
@@ -60,7 +60,7 @@
 
     $: {
         if ($game["completed"] == 0 && $game["player_turn"] === $user_id && $game["phase"] === "betting"){
-            if ($activePlayers.indexOf($thisPlayer) === 0 && $activePlayers[1]['bet'] === null){
+            if ($thisPlayer && $activePlayers.indexOf($thisPlayer) === 0 && $activePlayers[1]['bet'] === null){
                 if ($betCreds == null){
                     $betCreds = 0;
                 }
@@ -154,7 +154,7 @@
         {#if $game["player_turn"] === $user_id}
             {#if $game["phase"] === "betting"}
                 <div id="betDiv" class="backBlue brightBlue">
-                    {#if $activePlayers.indexOf($thisPlayer) === 0}
+                    {#if $thisPlayer && $activePlayers.indexOf($thisPlayer) === 0}
                         {#if $game["players"][$u_dex + 1]['bet'] === null}
                             <input bind:value={$betCreds} id="betCredits" type="number" class="form-control form-group" placeholder="Credits" required>
                             <button on:click={() => {bet("bet"); $chipInput=false}} id="betBtn" type="button" class="btn btn-primary">Bet</button>
@@ -185,7 +185,7 @@
                         <button on:click={fold} type="button" id="foldOpt" class="btn btn-primary">Fold</button>
                     {:else}
 
-                        {#if $raising === false && $activePlayers[$activePlayers.indexOf($thisPlayer) - 1 % $activePlayers.length]['bet'] === 0}
+                        {#if $thisPlayer && $raising === false && $activePlayers[$activePlayers.indexOf($thisPlayer) - 1 % $activePlayers.length]['bet'] === 0}
                             <button on:click={check} type="button" id="checkOpt" class="btn btn-primary">Check</button>
                             <button on:click={() => {$raising = true; $chipInput = true}} type="button" id="raiseOpt" class="btn btn-primary">Raise</button>
                             <button on:click={fold} type="button" id="foldOpt" class="btn btn-primary">Fold</button>
@@ -223,7 +223,7 @@
                             on:mouseenter={() => {$tooltip = discardReason}}
                             on:mouseleave={() => {$tooltip = ""}}>Discard</button>
                         {#if !canDiscard}
-                            <p class="red">{discardReason}</p>
+                            <p class="red discard-note">{handSize <= 2 ? "Keep at least two cards." : discardReason}</p>
                         {/if}
                     {/if}
                     <button on:click={stand} type="button" id="standBtn" class="btn btn-primary">Stand</button>

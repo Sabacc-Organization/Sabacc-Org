@@ -8,6 +8,7 @@
 		"build": "node scripts/cloudflare-safe-build.mjs",
 		"preview": "vite preview",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+		"test": "node --experimental-strip-types --test tests/gameDisplay.test.mjs",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch"
 	},
 	"devDependencies": {

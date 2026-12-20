@@ -27,6 +27,7 @@ from datetime import datetime, timedelta
 import json
 from pathlib import Path
 import logging
+import os
 
 # Get config.yml data
 # users can have a config.local.yml or local.config.yml that isn't tracked by git so they dont accidentally commit personal information
@@ -38,6 +39,12 @@ for potentialPath in ["config.local.yml", "local.config.yml", "config.yml"]:
 config = {}
 with open(configPath, "r") as f:
     config = yaml.safe_load(f)
+
+# Demo and test runs can point at an isolated database without touching sabacc.db.
+if os.environ.get("SABACC_DATABASE"):
+    config["DATABASE"] = os.environ["SABACC_DATABASE"]
+if os.environ.get("SABACC_PORT"):
+    config["PORT"] = int(os.environ["SABACC_PORT"])
 
 # Configure application
 app = Flask(__name__)
@@ -1211,10 +1218,17 @@ def getGameClientInfo(clientInfo):
     join_room(room=f'gameRoom:{game_variant}/{game_id}')
 
     clientUserMap[request.sid] = (user_id, username)
-    game = getGameFromDb(game_variant, game_id)
-    # print(game.getClientData(user_id, clientInfo["username"]))
+    try:
+        game = getGameFromDb(game_variant, game_id)
+    except (TypeError, ValueError, IndexError):
+        emit("actionError", {"message": "Game not found"})
+        return
+    if game is None:
+        emit("actionError", {"message": "Game not found"})
+        return
 
-    emit('clientUpdate', game.getClientData(user_id, username=clientInfo["username"]))
+    # Identify the viewer from the authenticated session, never from a client-supplied username.
+    emit('clientUpdate', game.getClientData(user_id, username=username))
 
 @app.route("/host", methods=["POST"])
 @cross_origin()
@@ -1339,47 +1353,53 @@ def gameAction(clientInfo):
     username = clientInfo.get("username")
     check = authenticateRequest(getConn(), clientInfo)
     if check["status"] != 200:
+        emit("actionError", {"message": check["message"]})
         return jsonify({"message": check["message"]}), check["status"]
     username = check.get("username") or username
 
     user_id = db.execute("SELECT id FROM users WHERE username = ?", [username]).fetchone()
 
     if not user_id:
+        emit("actionError", {"message": "User does not exist"})
         return jsonify({"message": "User does not exist"}), 400
 
     # Get game info
     game_variant = clientInfo["game_variant"]
     game_id = clientInfo["game_id"]
 
+    def fail(message, status):
+        emit("actionError", {"message": message})
+        return jsonify({"message": message}), status
+
     if game_variant not in ("traditional", "corellian_spike", "kessel"):
-        return jsonify({"message": "Invalid game variant"}), 400
+        return fail("Invalid game variant", 400)
 
     try:
         game = getGameFromDb(game_variant, game_id)
     except (TypeError, ValueError, IndexError):
-        return jsonify({"message": "Game not found"}), 404
+        return fail("Game not found", 404)
 
     if game is None:
-        return jsonify({"message": "Game not found"}), 404
+        return fail("Game not found", 404)
 
     if not game.getPlayer(username=username):
-        return jsonify({"message": "You are not in this game"}), 401
+        return fail("You are not in this game", 401)
 
     # Always act as the authenticated user, never as a client-supplied username.
     clientInfo["username"] = username
     
     if clientInfo.get("action") == "playAgain" and len(game.players) <= 1:
-        return jsonify({"message": "You may not play again with less than two players"}), 401
+        return fail("You may not play again with less than two players", 401)
 
     try:
         response = game.action(clientInfo, db)
     except (TypeError, ValueError, KeyError, IndexError) as exc:
         getConn().rollback()
-        return jsonify({"message": f"Invalid action: {exc}"}), 400
+        return fail(f"Invalid action: {exc}", 400)
     getConn().commit()
 
     if isinstance(response, str):
-        return jsonify({"message": response}), 401
+        return fail(response, 401)
 
 
     game = getGameFromDb(game_variant, game_id)

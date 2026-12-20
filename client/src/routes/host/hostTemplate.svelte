@@ -76,7 +76,7 @@
 <h5>Who would you like to play {game_variant_string} Sabacc with? Enter your opponent's username.</h5>
 
 <form method="POST" use:enhance>
-    <input bind:value={player2} on:input={refresh} autocomplete="off" autofocus class="form-control form-group" id="player2" name="player2" placeholder="Player 2" type="text" required>
+    <input bind:value={player2} on:input={refresh} autocomplete="off" class="form-control form-group" id="player2" name="player2" placeholder="Player 2" type="text" required>
     {#if player2 != ""}
         <input bind:value={player3} on:input={refresh} autocomplete="off" class="form-control form-group" id="player3" name="player3" placeholder="Player 3" type="text">
     {/if}

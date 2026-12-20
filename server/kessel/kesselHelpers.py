@@ -268,8 +268,9 @@ class KesselGame(Game):
                         followGameDict[key] = value
                     if followGameDict["completed"] is True or followGameDict["phase"] in ('reveal', 'imposterRoll', 'imposterChoice'):
                         gameDict["move_history"][i]["players"] = followGameDict["players"]
-                        gameDict["move_history"][i]["positiveDeck"] = followGameDict["positiveDeck"]
-                        gameDict["move_history"][i]["negativeDeck"] = followGameDict["negativeDeck"]
+                        if player is not None:
+                            gameDict["move_history"][i]["positiveDeck"] = followGameDict["positiveDeck"]
+                            gameDict["move_history"][i]["negativeDeck"] = followGameDict["negativeDeck"]
                         break
 
                     if "players" in gameDict["move_history"][i]:
@@ -295,6 +296,12 @@ class KesselGame(Game):
         gameDict.pop("negativeDeck")
 
         if player is None:
+            gameDict.pop("positiveDeck", None)
+            gameDict.pop("negativeDeck", None)
+            if gameDict.get("move_history"):
+                for move in gameDict["move_history"]:
+                    move.pop("positiveDeck", None)
+                    move.pop("negativeDeck", None)
             return {"message": "Spectating", "gata": gameDict, "users": users, "user_id": -1, "username": ""}
 
         return {"message": "Good luck!", "gata": gameDict, "users": users, "user_id": int(player.id), "username": player.username}

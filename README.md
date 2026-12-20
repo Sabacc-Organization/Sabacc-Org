@@ -41,14 +41,15 @@ The door is wide open for new gameplay features. Ideas include:
 Start by cloning the repo (or download the code in a .zip):
 `git clone https://github.com/Sabacc-Organization/Sabacc-Org.git`
 
-Setup the server side by installing all of the dependencies in server/requirements.txt. The Python version probably isn't crucial but it's the only one that I know works. Don't forget to install PostgreSQL!
+Setup the server side by installing the Python dependencies. The app uses SQLite, so PostgreSQL is not required.
 1. `cd server`
 2. Install Python(==3.12.4) (https://www.python.org/downloads/) (or via terminal)
     - Install Pip if it did not install with Python
 3. Install pip dependencies `pip install -r pipRequirements.txt`
-4. Install PostgreSQL (https://www.codecademy.com/article/installing-and-using-postgresql-locally) and make a database. **Postbird** is highly recommended, learn how to install it for your OS here: https://github.com/Paxa/postbird
-5. Update the `DATABASE` part of config.yml according to your database. If you're not sure how to do that, check CS50's Python library docs: https://cs50.readthedocs.io/libraries/cs50/python/?highlight=postgres#cs50.SQL
-6. Run the backend by starting the Postgres server and using `flask run`
+4. Confirm the `DATABASE` value in `config.yml`. The default is the local SQLite file `sabacc.db`.
+5. Run the backend with `flask run`
+
+Tests and the isolated demo suite are documented in [DEMO.md](DEMO.md).
 
 Setup the client side by installing Node.js, npm, and vite.
 1. `cd client`
@@ -58,3 +59,5 @@ Setup the client side by installing Node.js, npm, and vite.
 5. Run the frontend by using `npm run dev`
 
 Now that you have everything installed and ready to go, open up a new terminal window in the project and `cd server`. Run the following command to start the backend `flask run`. Open up another new terminal window, `cd client`, and run the following command to start the frontend `npm run dev`. If everything is installed correctly you should be able to visit either http://127.0.0.1:5000 (backend) or http://localhost:5173 (frontend).
+
+To run the automated tests or the demo suite, see [DEMO.md](DEMO.md).

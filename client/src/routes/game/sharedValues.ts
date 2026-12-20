@@ -72,6 +72,8 @@ export const playbackInput: Writable<number|null> = writable(null);
 
 // tooltip
 export const tooltip = writable("");
+export const actionError = writable("");
+export const connectionStatus = writable("connecting");
 
 export function resetGameStores() {
   socket.set(null);
@@ -84,6 +86,8 @@ export function resetGameStores() {
 
   dataToRender.set(false);
   header.set("");
+  actionError.set("");
+  connectionStatus.set("connecting");
 
   game.set({
     "p_act": "",

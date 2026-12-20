@@ -442,7 +442,7 @@ export function playback(index: number) {
 
 export function quitGame() {
     const variant = get(game_variant);
-    if (variant !== 'traditional' && variant !== 'corellian_spike') {
+    if (variant !== 'traditional' && variant !== 'corellian_spike' && variant !== 'kessel') {
         return;
     }
 

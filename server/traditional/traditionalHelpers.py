@@ -372,7 +372,14 @@ class TraditionalGame(Game):
             return False
         return abs(bestHand) == 23
 
+    def playerHasSabaccHand(self, player) -> bool:
+        return self.isSabaccHand(player.calcHandVal())
+
     def evaluatePotWinner(self, eligiblePlayers: list, potCredits: int, suddenDemise=False):
+        winners, bestHand, actionStr = self.evaluatePotWinners(eligiblePlayers, potCredits, suddenDemise=suddenDemise)
+        return (winners[0] if winners else None), bestHand, actionStr
+
+    def evaluatePotWinners(self, eligiblePlayers: list, potCredits: int, suddenDemise=False):
         if suddenDemise:
             for player in eligiblePlayers:
                 player.hand.cards.append(self.drawFromDeck())
@@ -384,19 +391,20 @@ class TraditionalGame(Game):
             if potCredits > 0:
                 self.sabacc_pot += potCredits
                 actionParts.append(f"{potCredits} credits transferred to sabacc pot")
-            return None, None, "; ".join(actionParts)
+            return [], None, "; ".join(actionParts)
 
         if len(winningPlayers) > 1:
             tiedNames = ", ".join([p.username for p in winningPlayers])
             actionParts.append(f"{tiedNames} tied; sudden demise")
-            sdWinner, sdBestHand, sdActionStr = self.evaluatePotWinner(winningPlayers, potCredits, suddenDemise=True)
+            sdWinners, sdBestHand, sdActionStr = self.evaluatePotWinners(winningPlayers, potCredits, suddenDemise=True)
             if sdActionStr:
                 actionParts.append(sdActionStr)
-            return sdWinner, sdBestHand, "; ".join(actionParts)
+            # If sudden demise still leaves a tie, split the pot Hold'em style.
+            return sdWinners, sdBestHand, "; ".join(actionParts)
 
         winner = winningPlayers[0]
         actionParts.append(f"{winner.username} wins the pot")
-        return winner, bestHand, "; ".join(actionParts)
+        return [winner], bestHand, "; ".join(actionParts)
 
     def whoCalledAlderaan(self):
         for player in self.getActivePlayers():
@@ -508,7 +516,7 @@ class TraditionalGame(Game):
         elif not nextPlayer:
             nextPlayer = players[0]
             if self.phase == "alderaan":
-                bombOutPrice = int(round(self.ensureHandPot().getTotal() * .1))
+                self.ensureHandPot()
                 bombedOutPlayers = []
                 for p in self.getActivePlayers():
                     handVal = p.calcHandVal()
@@ -516,8 +524,12 @@ class TraditionalGame(Game):
                     if tempVal == 0 or (handVal != SpecialHands.IDIOTS_ARRAY and abs(tempVal) > 23):
                         bombedOutPlayers.append(p)
                 for p in bombedOutPlayers:
-                    p.credits -= bombOutPrice
-                    self.sabacc_pot += bombOutPrice
+                    charge = 0
+                    for pot in self.hand_pot.pots:
+                        if p.id in pot["eligiblePlayers"]:
+                            charge += int(round(pot["credits"] * .1))
+                    p.credits -= charge
+                    self.sabacc_pot += charge
 
                 self.evaluatePots()
                 winStr = self.p_act

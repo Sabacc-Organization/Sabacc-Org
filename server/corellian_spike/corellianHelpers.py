@@ -368,6 +368,9 @@ class CorellianSpikeGame(Game):
             return False
         return bestHand < 18
 
+    def playerHasSabaccHand(self, player) -> bool:
+        return self.isSabaccHand(player.hand.getRanking(self.settings["HandRanking"]))
+
     def evaluatePotWinner(self, eligiblePlayers: list, potCredits: int):
         if len(eligiblePlayers) == 0:
             return None, None, ""

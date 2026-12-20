@@ -623,6 +623,81 @@ class KesselGame(Game):
 
         return nextPlayer if otherImposter else None
 
+    def quitPlayer(self, player: KesselPlayer, db):
+        if self.completed:
+            self.quitFromCompletedGame(player, db)
+            return
+
+        self.activeShiftTokens = [
+            token for token in self.activeShiftTokens
+            if not (token[0] in ("embargo", "freeDraw", "immunity") and token[1] == str(player.id))
+        ]
+
+        if self.phase == "discard" and player.extraCard is not None:
+            if player.extraCardIsNegative:
+                self.negativeDiscard.append(player.extraCard)
+            else:
+                self.positiveDiscard.append(player.extraCard)
+            player.extraCard = None
+
+        activeBefore = self.getActivePlayers()
+        wasTurn = player.id == self.player_turn
+        try:
+            quitIndex = activeBefore.index(player)
+        except ValueError:
+            quitIndex = 0
+
+        player.outOfGame = True
+        player.lastAction = "quit the game"
+        self.p_act = f"{player.username} quit the game"
+
+        remaining = self.getActivePlayers()
+        if len(remaining) <= 1:
+            self.completed = True
+            if remaining:
+                self.player_turn = remaining[0].id
+                self.p_act += f"; {remaining[0].username} wins!"
+            return
+
+        if not wasTurn:
+            return
+
+        if self.phase == "shiftTokenSelect":
+            nextIndex = quitIndex if quitIndex < len(remaining) else 0
+            self.player_turn = remaining[nextIndex].id
+            if nextIndex == 0 and quitIndex >= len(remaining):
+                self.phase = "draw"
+            return
+
+        if self.phase in ("imposterRoll", "imposterChoice"):
+            otherImposter = self.unRolledImposters()
+            if otherImposter is None:
+                self.handOver()
+            else:
+                self.phase = "imposterRoll"
+                self.player_turn = remaining[otherImposter].id
+            return
+
+        if self.phase == "reveal":
+            self.player_turn = remaining[0].id
+            return
+
+        nextIndex = quitIndex if quitIndex < len(remaining) else 0
+        self.player_turn = remaining[nextIndex].id
+        if self.phase == "discard":
+            self.phase = "draw"
+        if nextIndex == 0 and quitIndex >= len(activeBefore) - 1:
+            if self.cycle_count >= 2:
+                otherImposter = self.unRolledImposters()
+                if otherImposter is None:
+                    self.handOver()
+                else:
+                    self.phase = "imposterRoll"
+                    self.player_turn = remaining[otherImposter].id
+            else:
+                self.phase = "draw"
+                self.cycle_count += 1
+
     def playerTurnOver(self, player):
         uDex = self.getActivePlayers().index(player)
         nextPlayer = uDex + 1
@@ -819,7 +894,10 @@ class KesselGame(Game):
 
         player: KesselPlayer = self.getPlayer(username=params["username"])
 
-        if (params["action"] == "shiftTokenSelect") and (self.player_turn == player.id) and (self.phase == "shiftTokenSelect") and (self.completed == False):
+        if params["action"] == "quit" and player is not None and not player.outOfGame:
+            self.quitPlayer(player, db)
+
+        elif (params["action"] == "shiftTokenSelect") and (self.player_turn == player.id) and (self.phase == "shiftTokenSelect") and (self.completed == False):
             if len(player.shiftTokens) >= 3:
                 return "too many shift tokens"
 

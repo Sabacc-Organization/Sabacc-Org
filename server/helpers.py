@@ -428,14 +428,26 @@ class Game:
             # rotate dealer (1st in list is always dealer) - move 1st player to end
             self.players.append(self.players.pop(0))
 
+        anteDue = self.settings["HandPotAnte"] + self.settings["SabaccPotAnte"]
         for player in self.players:
-            anteDue = self.settings["HandPotAnte"] + self.settings["SabaccPotAnte"]
-            paid = min(anteDue, max(player.credits, 0))
-            player.credits -= paid
             player.bet = None # reset bets
             player.folded = False # reset folded
             player.lastAction = '' # reset last action
-            player.contributed = min(self.settings["HandPotAnte"], paid)
+            player.contributed = 0
+            if player.credits < anteDue:
+                # Cannot cover the full ante: sit out instead of posting a partial ante.
+                player.folded = True
+                player.lastAction = "sits out"
+                if hasattr(player, "hand") and hasattr(player.hand, "cards"):
+                    player.hand.cards = []
+                continue
+            player.credits -= anteDue
+            player.contributed = self.settings["HandPotAnte"]
+
+        if len(self.getActivePlayers()) <= 1:
+            self.completed = True
+            self.p_act = "Not enough players could afford the ante"
+            return
 
         # Variant specific stuff
         if self.getVariant() == Game_Variant.TRADITIONAL:
@@ -448,6 +460,9 @@ class Game:
             self.phase = "card"
             self.player_turn = self.players[0].id
 
+        if self.completed:
+            return
+
         self.shuffleDeck()
         self.dealHands()
 
@@ -457,7 +472,10 @@ class Game:
 
     def dealHands(self):
         for player in self.players:
-            player.hand.cards = [self.drawFromDeck(), self.drawFromDeck()]
+            if player.folded:
+                player.hand.cards = []
+            else:
+                player.hand.cards = [self.drawFromDeck(), self.drawFromDeck()]
 
     def ensureHandPot(self):
         if not isinstance(self.hand_pot, HandPot):
@@ -476,7 +494,7 @@ class Game:
         self.sabacc_pot += self.settings["SabaccPotAnte"] * len(activePlayers)
 
         # Player turn (not PokerStyleBetting)
-        self.player_turn = self.players[0].id
+        self.player_turn = activePlayers[0].id if activePlayers else None
 
         # Blinds
         if self.settings["PokerStyleBetting"]:
@@ -736,9 +754,27 @@ class Game:
             extraCredits = 0
         for player in self.players:
             player.bet = None
+        self.returnUncalledBets()
         self.hand_pot.rebuildFromContributions(self.players)
         if extraCredits:
             self.hand_pot.addToMainPot(extraCredits)
+
+    def returnUncalledBets(self):
+        """Return any contribution no other player matched, as in Texas Hold'em."""
+        ranked = sorted(self.players, key=lambda p: getattr(p, "contributed", 0), reverse=True)
+        if len(ranked) == 0:
+            return
+        highest = getattr(ranked[0], "contributed", 0)
+        second = getattr(ranked[1], "contributed", 0) if len(ranked) > 1 else 0
+        if highest <= second:
+            return
+        leaders = [p for p in ranked if getattr(p, "contributed", 0) == highest]
+        if len(leaders) != 1:
+            return
+        refund = highest - second
+        leaders[0].credits += refund
+        leaders[0].contributed -= refund
+        leaders[0].lastAction = f"uncalled bet of {refund} returned"
     
     def shiftPhaseAction(self, params:dict, player, db, modifyDb=True):
         if params["action"] == "shift":
@@ -789,8 +825,31 @@ class Game:
     def evaluatePotWinner(self, eligiblePlayers: list, potCredits: int):
         raise NotImplementedError("evaluatePotWinner is only used by traditional and Corellian Spike")
 
+    def evaluatePotWinners(self, eligiblePlayers: list, potCredits: int):
+        winner, bestHand, actionStr = self.evaluatePotWinner(eligiblePlayers, potCredits)
+        return ([winner] if winner is not None else []), bestHand, actionStr
+
     def isSabaccHand(self, bestHand) -> bool:
         return False
+
+    def playerHasSabaccHand(self, player) -> bool:
+        return False
+
+    def awardSplitPot(self, credits: int, winners: list):
+        """Split a pot evenly. Odd credits go to tied winners starting left of the dealer."""
+        if not winners or credits <= 0:
+            return
+        share = credits // len(winners)
+        odd = credits % len(winners)
+        ordered = []
+        if self.players:
+            seatOrder = self.players[1:] + self.players[:1]
+            ordered = [p for p in seatOrder if p in winners]
+        for winner in winners:
+            if winner not in ordered:
+                ordered.append(winner)
+        for index, winner in enumerate(ordered):
+            winner.credits += share + (1 if index < odd else 0)
 
     def evaluatePots(self) -> dict:
         """
@@ -802,6 +861,7 @@ class Game:
         results = []
         mainWinner = None
         mainBestHand = None
+        mainWinners = []
         pActParts = []
         numPots = len(self.hand_pot.pots)
 
@@ -819,31 +879,48 @@ class Game:
                 continue
 
             if len(eligiblePlayers) == 1:
-                winner = eligiblePlayers[0]
+                winners = [eligiblePlayers[0]]
                 bestHand = None
                 actionStr = ""
             else:
-                winner, bestHand, actionStr = self.evaluatePotWinner(eligiblePlayers, pot["credits"])
+                winners, bestHand, actionStr = self.evaluatePotWinners(eligiblePlayers, pot["credits"])
 
             if actionStr:
                 pActParts.append(actionStr)
 
             if isMainPot:
-                mainWinner = winner
+                mainWinner = winners[0] if winners else None
                 mainBestHand = bestHand
+                mainWinners = winners
 
-            if winner is not None:
-                winner.credits += pot["credits"]
-                results.append({"credits": pot["credits"], "winner": winner})
-                pActParts.append(f"{winner.username} wins {pot['credits']} credits from {potLabel}")
+            if winners:
+                self.awardSplitPot(pot["credits"], winners)
+                results.append({"credits": pot["credits"], "winner": winners[0], "winners": winners})
+                if len(winners) == 1:
+                    pActParts.append(f"{winners[0].username} wins {pot['credits']} credits from {potLabel}")
+                else:
+                    names = ", ".join(w.username for w in winners)
+                    pActParts.append(f"{names} split {pot['credits']} credits from {potLabel}")
             else:
-                results.append({"credits": pot["credits"], "winner": None})
+                results.append({"credits": pot["credits"], "winner": None, "winners": []})
 
         self.hand_pot.reset()
 
-        if mainWinner is not None and mainBestHand is not None and self.isSabaccHand(mainBestHand):
-            mainWinner.credits += self.sabacc_pot
-            pActParts.append(f"{mainWinner.username} wins {self.sabacc_pot} credits from sabacc pot")
+        sabaccWinners = []
+        if mainWinners:
+            for winner in mainWinners:
+                if mainBestHand is not None and self.isSabaccHand(mainBestHand):
+                    sabaccWinners.append(winner)
+                elif self.playerHasSabaccHand(winner):
+                    sabaccWinners.append(winner)
+        if sabaccWinners and self.sabacc_pot > 0:
+            potAmount = self.sabacc_pot
+            self.awardSplitPot(potAmount, sabaccWinners)
+            if len(sabaccWinners) == 1:
+                pActParts.append(f"{sabaccWinners[0].username} wins {potAmount} credits from sabacc pot")
+            else:
+                names = ", ".join(w.username for w in sabaccWinners)
+                pActParts.append(f"{names} split {potAmount} credits from sabacc pot")
             self.sabacc_pot = 0
 
         self.p_act = "; ".join(pActParts) if pActParts else "No winners"

@@ -19,7 +19,7 @@
         handleChipPress,
         clickOrDblclick,
         numOfActivePlayers,
-        kesselDiscard,
+        kesselDiscardCard,
         shiftTokenUse,
         playerSelect
     } from "./gameLogic";
@@ -134,7 +134,7 @@ class:playing={p['username'] === $username}>
                     <!-- svelte-ignore a11y-click-events-have-key-events -->
                     <!-- svelte-ignore a11y-no-static-element-interactions -->
                     <div
-                    on:click={() => clickOrDblclick(() => kesselDiscard(true), () => onDoubleClickCard(p["negativeCard"]))}
+                    on:click={() => clickOrDblclick(() => kesselDiscardCard("negative"), () => onDoubleClickCard(p["negativeCard"]))}
                     id="cardNegative"
                     class="card child own{($game["phase"] === "discard" && p["extraCard"] && p["extraCardIsNegative"])? " active":""}"
                     style="{renderCard(p["negativeCard"], true)}">
@@ -146,7 +146,7 @@ class:playing={p['username'] === $username}>
                         <!-- svelte-ignore a11y-click-events-have-key-events -->
                         <!-- svelte-ignore a11y-no-static-element-interactions -->
                         <div
-                        on:click={() => clickOrDblclick(() => kesselDiscard(false), () => onDoubleClickCard(p["extraCard"]))}
+                        on:click={() => clickOrDblclick(() => kesselDiscardCard("extra"), () => onDoubleClickCard(p["extraCard"]))}
                         id="cardExtra"
                         class="card child own{($game["phase"] === "discard")? " active":""}"
                         style="{renderCard(p["extraCard"], p["extraCardIsNegative"])}">
@@ -158,7 +158,7 @@ class:playing={p['username'] === $username}>
                     <!-- svelte-ignore a11y-click-events-have-key-events -->
                     <!-- svelte-ignore a11y-no-static-element-interactions -->
                     <div
-                    on:click={() => clickOrDblclick(() => kesselDiscard(true), () => onDoubleClickCard(p["positiveCard"]))}
+                    on:click={() => clickOrDblclick(() => kesselDiscardCard("positive"), () => onDoubleClickCard(p["positiveCard"]))}
                     id="cardPositive"
                     class="card child own{($game["phase"] === "discard" && p["extraCard"] && !p["extraCardIsNegative"])? " active":""}"
                     style="{renderCard(p["positiveCard"], false)}">

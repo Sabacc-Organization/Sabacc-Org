@@ -91,7 +91,7 @@
                 class:active={$cardBool} id="deck"
                 class="card child"
                 style="{renderBack($cardDesign)}"
-                on:mouseenter={() => {$tooltip = "Deck draw."}}
+                on:mouseenter={() => {$tooltip = $game_variant === "corellian_spike" ? `Deck draw. Costs ${$game["settings"]?.["DeckDrawCost"] ?? 5} credits.` : "Deck draw."}}
                 on:mouseleave={() => {$tooltip = ""}}></div>
             </div>
 
@@ -103,7 +103,7 @@
                     class:active={$cardBool} id="discard"
                     class="card child"
                     style={renderCard($game['discard_pile'][$game['discard_pile'].length - 1])}
-                    on:mouseenter={() => {$tooltip = "Discard draw."}}
+                    on:mouseenter={() => {$tooltip = `Discard draw. Costs ${$game["settings"]?.["DiscardDrawCost"] ?? 10} credits.`}}
                     on:mouseleave={() => {$tooltip = ""}}></div>
                     <h5>{$cardDesign === "pescado"? "":$game['discard_pile'][$game['discard_pile'].length - 1]['val']}</h5>
                 </div>

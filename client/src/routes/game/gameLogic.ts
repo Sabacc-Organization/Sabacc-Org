@@ -38,6 +38,7 @@ export function requestGameUpdate() {
     // Only for logged in users
     let clientInfo = {
         "username": get(username) != undefined? get(username):"",
+        "token": get(sessionToken),
         "game_id": get(game_id) != undefined? get(game_id):"invalid :(",
         "game_variant": get(game_variant)
     }
@@ -236,6 +237,9 @@ export function fold() {
 
 // card phase
 export function kesselDiscard(keep: boolean){
+    if (get(game)["phase"] !== "discard" || get(game)["player_turn"] !== get(user_id)) {
+        return;
+    }
     let clientInfo = {
         "username": get(username),
         "token": get(sessionToken),
@@ -248,8 +252,45 @@ export function kesselDiscard(keep: boolean){
     get(socket)!.emit('gameAction', clientInfo);
 }
 
+export function kesselDiscardCard(card: "negative" | "positive" | "extra") {
+    const extraIsNegative = !!get(thisPlayer)?.["extraCardIsNegative"];
+    if (card === "extra") {
+        kesselDiscard(false);
+        return;
+    }
+    // You may only replace the original card of the same sign as the drawn card.
+    if ((card === "negative") === extraIsNegative) {
+        kesselDiscard(true);
+    }
+}
+
+function corellianActionCost(action: string): number {
+    const settings = get(game)?.["settings"] ?? {};
+    const cycle = get(game)?.["cycle_count"] ?? 0;
+    const discardCosts = settings["DiscardCosts"] ?? [15, 20, 25];
+    if (action === "deckDraw") return settings["DeckDrawCost"] ?? 5;
+    if (action === "discardDraw") return settings["DiscardDrawCost"] ?? 10;
+    if (action === "deckTrade") return settings["DeckTradeCost"] ?? 10;
+    if (action === "discardTrade") return settings["DiscardTradeCost"] ?? 15;
+    if (action === "discard") return discardCosts[Math.min(cycle, discardCosts.length - 1)];
+    return 0;
+}
+
 export function card(action: string) {
     if (get(cardBool) === true) {
+        if (get(game_variant) === "corellian_spike") {
+            const credits = get(thisPlayer)?.["credits"] ?? 0;
+            const cost = corellianActionCost(action);
+            if (cost > credits) {
+                betErr.set(`That action costs ${cost} credits, and you only have ${credits}.`);
+                return;
+            }
+            const hand = (get(thisPlayer) as {[id: string]: any} | null)?.["hand"];
+            if (action === "discard" && (hand?.length ?? 0) <= 2) {
+                betErr.set("You cannot discard with only two cards.");
+                return;
+            }
+        }
 
         let clientInfo = {
             "username": get(username),

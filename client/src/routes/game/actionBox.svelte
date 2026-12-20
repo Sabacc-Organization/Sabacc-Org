@@ -45,6 +45,15 @@
         && $game["players"][$u_dex]
         && $followAmount > $game["players"][$u_dex]['credits'];
 
+    $: playerCredits = ($u_dex >= 0 && $game["players"]?.[$u_dex]) ? $game["players"][$u_dex]["credits"] : 0;
+    $: handSize = ($u_dex >= 0 && $game["players"]?.[$u_dex]?.["hand"]) ? $game["players"][$u_dex]["hand"].length : 0;
+    $: discardCosts = $game["settings"]?.["DiscardCosts"] ?? [15, 20, 25];
+    $: discardCost = discardCosts[Math.min($game["cycle_count"] ?? 0, discardCosts.length - 1)];
+    $: canDiscard = handSize > 2 && playerCredits >= discardCost;
+    $: discardReason = handSize <= 2
+        ? "You cannot discard with only two cards. Draw or trade first if you want a larger hand."
+        : (playerCredits < discardCost ? `Discard costs ${discardCost} credits, and you only have ${playerCredits}.` : `Discard one card. Costs ${discardCost} credits.`);
+
     export let renderCard
 
     // Betting Phase
@@ -201,13 +210,24 @@
                     {#if $game_variant === 'traditional'}
                         <button on:click={() => tradeBtn('traditional')} type="button" id="tradeBtn" class="btn btn-primary">Trade</button>
                     {:else}
-                        <button on:click={() => tradeBtn('deckTrade')} type="button" id="tradeBtn" class="btn btn-primary">Deck Trade</button>
-                        <button on:click={() => tradeBtn('discardTrade')} type="button" id="tradeBtn" class="btn btn-primary">Discard Trade</button>
-                        {#if $game["players"][$u_dex]["hand"].length > 2}
-                            <button on:click={() => tradeBtn('discard')} type="button" id="tradeBtn" class="btn btn-primary">Discard</button>
+                        <button on:click={() => tradeBtn('deckTrade')} type="button" id="tradeBtn" class="btn btn-primary"
+                            disabled={playerCredits < ($game["settings"]?.["DeckTradeCost"] ?? 10)}
+                            on:mouseenter={() => {$tooltip = `Trade a card with the deck. Costs ${$game["settings"]?.["DeckTradeCost"] ?? 10} credits.`}}
+                            on:mouseleave={() => {$tooltip = ""}}>Deck Trade</button>
+                        <button on:click={() => tradeBtn('discardTrade')} type="button" id="tradeBtn" class="btn btn-primary"
+                            disabled={playerCredits < ($game["settings"]?.["DiscardTradeCost"] ?? 15)}
+                            on:mouseenter={() => {$tooltip = `Take the top discard, then discard a card. Costs ${$game["settings"]?.["DiscardTradeCost"] ?? 15} credits.`}}
+                            on:mouseleave={() => {$tooltip = ""}}>Discard Trade</button>
+                        <button on:click={() => { if (canDiscard) tradeBtn('discard'); }} type="button" id="discardBtn" class="btn btn-primary"
+                            disabled={!canDiscard}
+                            on:mouseenter={() => {$tooltip = discardReason}}
+                            on:mouseleave={() => {$tooltip = ""}}>Discard</button>
+                        {#if !canDiscard}
+                            <p class="red">{discardReason}</p>
                         {/if}
                     {/if}
                     <button on:click={stand} type="button" id="standBtn" class="btn btn-primary">Stand</button>
+                    {#if $betErr}<p class="red">{$betErr}</p>{/if}
                 </div>
             {:else if $game["phase"] === "draw"}
                 <div id="betDiv" class="backBlue brightBlue">
